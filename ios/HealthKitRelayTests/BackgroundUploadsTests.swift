@@ -297,8 +297,8 @@ final class BackgroundUploadsTests: XCTestCase {
     }
 
     func testNewTriggers() {
-        XCTAssertEqual([SyncTrigger.processing, .urlsession, .backgrounded, .continued].map(\.rawValue),
-                       ["processing", "urlsession", "backgrounded", "continued"], "the server counts these names")
+        XCTAssertEqual([SyncTrigger.processing, .urlsession, .backgrounded, .continued, .widget].map(\.rawValue),
+                       ["processing", "urlsession", "backgrounded", "continued", "widget"], "the server counts these names")
     }
 
     func testDisconnectStopsUploads() async throws {

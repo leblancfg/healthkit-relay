@@ -10,6 +10,23 @@ server releases and the app are versioned separately.
 
 ## Unreleased
 
+### App 1.0.0 (15)
+
+- **Widget** for the Home Screen (small, medium) and the Lock Screen: when the last upload
+  reached the server, and whether the server answers. The widget checks the server itself at
+  each reload (`GET /v1/server`, no token), so a server that stops answering (an iPhone VPN
+  turned off) shows red within about an hour even when the app has not run. 12 hours without
+  an upload shows orange.
+- The widget's **Sync** button, and **Sync Health Relay** in Shortcuts, sync without opening
+  the app: the sync runs in the app, after an unlock. Batches and heartbeats name it `widget`
+  (server: counted under `trigger="widget"`; older servers count it as `unknown`).
+- The app shares sync times and the server's address (no token, no Health data) with its
+  widget through an App Group.
+
+### Server
+
+- Counts the app's new `widget` trigger under its own name.
+
 ### App 1.0.0 (14), for the App Store
 
 - The server's address follows the server: when a paired server names a preferred https

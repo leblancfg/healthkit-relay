@@ -5,7 +5,7 @@ description: What the Health Relay iPhone app reads, where it sends it, and how 
 
 # Privacy policy
 
-*Effective October 25, 2026. Applies to the Health Relay app for iPhone and to the
+*Effective December 20, 2026. Applies to the Health Relay app for iPhone and to the
 healthkit-relay server software.*
 
 Health Relay is published by François Leblanc ("we"). It copies your Apple Health data to a
@@ -47,6 +47,10 @@ your Health data as it is. The App Store version of the app reads no clinical he
   protected by iOS until you first unlock the iPhone, and left out of iCloud and computer
   backups. Each batch is deleted once sent. The server address and the app's token are in the
   iPhone's Keychain, for this device only.
+- **Widget.** If you add the Health Relay widget, the app shares with it, on the iPhone, when
+  it last synced, how many records it sent and your server's address (not the token, no
+  Health data). The widget connects to your server's address, without the token and sending
+  nothing, only to show whether the server answers.
 - **Diagnostic log.** The app keeps a small log of sync steps and counts on the iPhone (no
   Health values). It leaves the iPhone only if you share it yourself from **Advanced ›
   Share Diagnostic Log**.

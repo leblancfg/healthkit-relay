@@ -51,11 +51,15 @@ final class AppDelegate: NSObject, UIApplicationDelegate {
             }
         }
         Task { await SyncEngine.shared.startObserving() }
+        // The widget's snapshot follows the sync state; only once the Keychain and the App
+        // Group can be read (after the first unlock since a restart), or it would say "not set up".
+        if application.isProtectedDataAvailable { WidgetBridge.start() }
         NotificationCenter.default.addObserver(
             forName: UIApplication.protectedDataDidBecomeAvailableNotification, object: nil, queue: .main
         ) { _ in
             MainActor.assumeIsolated {
                 Log.info("app: protected data available (unlocked)")
+                WidgetBridge.start()
                 let work = Task { await SyncEngine.shared.dataBecameAvailable(.unlock) }
                 let task = BackgroundTask.begin("sync after unlock") {
                     work.cancel()

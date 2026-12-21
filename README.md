@@ -203,6 +203,11 @@ after you unlock it: a wake while it is locked notes that a sync is owed, and th
 after an unlock sends everything since. Low Power Mode, Background App Refresh turned off,
 and swiping the app away in the app switcher hold background syncs back until you open the
 app again.
+
+The **Health Relay widget** (Home Screen or Lock Screen) shows when the last upload reached
+your server and turns red when the server stops answering, for example when the iPhone's VPN
+is off; its **Sync** button syncs without opening the app. A widget does not make iOS run
+background syncs more often.
 </details>
 
 <details>

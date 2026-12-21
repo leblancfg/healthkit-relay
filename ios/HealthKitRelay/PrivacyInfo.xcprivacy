@@ -4,7 +4,8 @@
   Privacy manifest. Health Relay sends Health data only to the server the user sets up, never
   to the developer or anyone else, so it collects no data in App Store terms and tracks no one.
   APIs that need a declared reason:
-  - UserDefaults (CA92.1): settings and sync state of this app only.
+  - UserDefaults (CA92.1): settings and sync state of this app only. (1C8F.1): the App Group
+    shared with the app's own widget, for the sync times and server address it shows.
   - File timestamps (C617.1): the modification dates of the app's own pending-upload files, to
     remove ones the system no longer carries (BackgroundUploads.swift), and the size of its own
     log file (Log.swift).
@@ -25,6 +26,7 @@
 			<key>NSPrivacyAccessedAPITypeReasons</key>
 			<array>
 				<string>CA92.1</string>
+				<string>1C8F.1</string>
 			</array>
 		</dict>
 		<dict>

@@ -238,7 +238,8 @@ heartbeat: device eae02a2e, app 0.6.4 (11), trigger refresh, background, protect
   app refresh), `processing` (the processing task while charging), `urlsession` (an upload
   left under way finished, from app 0.7.0), `unlock` (the first unlock after a skipped
   sync), `backgrounded` (you left the app), `continued` (a sync you started that went on
-  outside the app, iOS 26) and `retry` (after a failure). Server 0.7.0 counts each under
+  outside the app, iOS 26), `widget` (the widget's Sync button or the Sync Health Relay
+  shortcut, app 1.0.0 (15)) and `retry` (after a failure). Server 0.7.0 counts each under
   its own name; older servers count the new ones as `unknown`.
 - `protected data unavailable` and `outcome locked`: the iPhone was locked; the sync waits
   for a wake after an unlock.

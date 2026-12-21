@@ -9,6 +9,8 @@
 /ios/*.xcodeproj
 /ios/HealthKitRelay/Info.plist
 /ios/HealthKitRelay/*.entitlements
+/ios/HealthRelayWidget/Info.plist
+/ios/HealthRelayWidget/*.entitlements
 # Personal signing settings (team id, bundle id)
 /ios/Config/Local.xcconfig
 /ios/build/

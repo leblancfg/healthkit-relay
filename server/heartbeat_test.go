@@ -202,14 +202,14 @@ func TestRefusalLogSumsUpQuietOnes(t *testing.T) {
 	}
 }
 
-// App 0.7.0's triggers are counted under their own names; an older server counted them as
-// "unknown", and older apps send none of them.
+// App 0.7.0's triggers (and 1.0.0 (15)'s "widget") are counted under their own names; an
+// older server counted them as "unknown", and older apps send none of them.
 func TestHeartbeatNewTriggers(t *testing.T) {
 	dir := t.TempDir()
 	token, _ := pairedToken(t, dir)
 	ts, _ := newTestServer(t, dir)
 	logs := captureLog(t)
-	for _, trigger := range []string{"processing", "urlsession", "backgrounded", "continued"} {
+	for _, trigger := range []string{"processing", "urlsession", "backgrounded", "continued", "widget"} {
 		body := `{"trigger":"` + trigger + `","app_state":"background","protected_data":true,"outcome":"ok","app_version":"0.7.0 (12)"}`
 		if resp := send(t, http.MethodPost, ts.URL+"/v1/heartbeat", token, "", body); resp.StatusCode != http.StatusOK {
 			t.Fatalf("%s heartbeat: %d", trigger, resp.StatusCode)
@@ -222,7 +222,7 @@ func TestHeartbeatNewTriggers(t *testing.T) {
 		}
 	}
 	m := metricsText(t, ts.URL)
-	for _, trigger := range []string{"processing", "urlsession", "backgrounded", "continued"} {
+	for _, trigger := range []string{"processing", "urlsession", "backgrounded", "continued", "widget"} {
 		for _, want := range []string{
 			`healthkit_relay_heartbeats_total{trigger="` + trigger + `"} 1`,
 			`healthkit_relay_batches_total{trigger="` + trigger + `"} 1`,

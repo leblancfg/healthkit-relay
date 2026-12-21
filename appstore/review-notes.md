@@ -42,6 +42,8 @@ PERMISSIONS AND WHY
 - HealthKit background delivery: new Health data wakes the app so it can sync.
 - Background modes: "fetch" (background app refresh) and "processing" (a catch-up sync while
   charging) run the same sync to the user's server.
+- Widget: shows when the app last synced and whether the user's server answers; reads no
+  Health data. An App Group shares sync times and the server address with it.
 - Local network (NSLocalNetworkUsageDescription): only when the user's server is on their
   home network, e.g. http://192.168.1.10:8080. NSAllowsLocalNetworking lets plain HTTP reach
   such servers; the app itself accepts http:// only for private addresses and .local or

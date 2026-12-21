@@ -40,9 +40,10 @@ type Batch struct {
 // which keeps the metric's label set fixed. App 0.7.0 adds "processing" (the processing task
 // iOS runs while the iPhone charges), "urlsession" (iOS woke the app for uploads that finished
 // after their sync), "backgrounded" (the user left the app) and "continued" (a sync the user
-// started that goes on outside the app, iOS 26).
+// started that goes on outside the app, iOS 26). App 1.0.0 (15) adds "widget" (the widget's
+// Sync button or the Sync Now shortcut, which run the app in the background).
 var Triggers = []string{"foreground", "observer", "refresh", "unlock", "retry",
-	"processing", "urlsession", "backgrounded", "continued", "unknown"}
+	"processing", "urlsession", "backgrounded", "continued", "widget", "unknown"}
 
 func (b *Batch) trigger() string {
 	return knownTrigger(b.Trigger)

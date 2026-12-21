@@ -76,13 +76,17 @@ exception guard (`HealthKitSafe.swift`), so such a type is skipped and logged, n
    open (on iOS 26 and later, a long sync started with a tap goes on outside the app, with
    iOS showing its progress). After that the app syncs in the background several times a
    day; open the app to sync right away. iOS picks the moments: HealthKit background
-   delivery when new data arrives (at once for heart rate, steps, active energy, walking
-   distance and sleep, at most hourly for the rest), the background app refresh (asked for
+   delivery when new data arrives (asked at once for heart rate, steps, active energy,
+   walking distance and sleep, at most hourly for the rest; iOS keeps steps to hourly), the
+   background app refresh (asked for
    every 15 minutes, run when iOS sees fit), a processing task while the iPhone charges, a
    sync for about 30 seconds after you leave the app, a wake when an upload left under way
    finishes, and the first unlock after a sync was skipped while locked. Health data is
    locked while the iPhone is locked, so background syncs happen after an unlock. Low Power
    Mode and force-quitting the app hold them back. **Sync Now** (or pulling down) syncs at once.
+4. **Widget** (optional): add **Health Relay** to the Home Screen (small or medium) or the
+   Lock Screen. It shows when the last upload reached the server and whether the server
+   answers, and its **Sync** button syncs without opening the app.
 
 The main screen shows only how syncing goes. **Advanced** (the gear) has the server and
 this iPhone's pairing, which data types are read, the types shared item by item and a
@@ -91,6 +95,35 @@ asks once, then has the server permanently delete everything this iPhone uploade
 (`DELETE /v1/data`) and sends all Health data again from scratch. The app resets its sync
 positions only once the server confirms the erase; a server too old to erase (404 or 405)
 gets a message to update it, and nothing changes.
+
+### Widget
+
+The widget extension (`HealthRelayWidget/`) reads no Health data and has no HealthKit
+entitlement. It shows:
+
+- the app's last upload and state, which the app writes to the App Group
+  `group.<bundle id>` (`WidgetSnapshot`: times, counts, the server's address; never the token
+  or Health data), asking WidgetKit to reload only when what the widget shows changes;
+- whether the server answers, from the app's last status call or the widget's own check at
+  each reload (`GET /v1/server`, no token, no redirect), whichever is newer. The widget
+  reloads every 15 to 60 minutes while it is seen (WidgetKit's daily budget), so a server
+  that stops answering, say a VPN turned off, shows red within about an hour even when the
+  app has not run;
+- 12 hours without an upload in orange (a night locked is normal, Health is unreadable
+  then).
+
+**Sync** runs `SyncNowIntent`, a `LiveActivityIntent`: iOS runs it in the app's process,
+launched in the background without opening the app, with the app's own sync, sync positions
+and upload session (an ordinary intent would run in the extension). Widget buttons work only
+after an unlock, so Health is readable. The intent waits up to 25 seconds for the sync, which
+then goes on in the background time iOS gives; batches still under way go on in the system.
+The same action is in Shortcuts ("Sync Health Relay"), where an automation can run it at set
+times. Batches and heartbeats name it `widget`.
+
+What a widget cannot do: make iOS wake the app more often (WidgetKit runs only the
+extension), or sync from the extension itself (Health is locked while the phone is, which is
+when Lock Screen widgets mostly reload, and the extension gets seconds and little memory).
+Automatic signing registers the widget's App ID (`<bundle id>.widget`) and the App Group.
 
 ## Code
 
@@ -115,7 +148,12 @@ gets a message to update it, and nothing changes.
 | `Pairing.swift` | setup links, pairing, status and erase calls |
 | `ServerAddress.swift` | moving to the server's preferred address once it answers as the same server |
 | `AppDirectory.swift` | the app's data directories, out of backups |
-| `PrivacyInfo.xcprivacy` | privacy manifest: no tracking, no collected data, the reasons for UserDefaults and file metadata |
+| `PrivacyInfo.xcprivacy` | privacy manifest: no tracking, no collected data, the reasons for UserDefaults (the app's, and the App Group shared with the widget) and file metadata |
+| `WidgetBridge.swift` | the widget's snapshot from the app's state, widget reloads, the Sync button's sync |
+| `Shared/WidgetState.swift` | (app and widget) the snapshot, what the widget shows, the widget's server check |
+| `Shared/WidgetViews.swift` | (app and widget) the widget's views, rendered by the unit tests too |
+| `Shared/SyncNowIntent.swift` | (app and widget) the Sync button and shortcut, run in the app's process |
+| `HealthRelayWidget/` | the widget extension: timeline provider (server check at each reload), privacy manifest |
 | `ContentView.swift` | the main screen (status), first-run welcome, manual setup |
 | `AdvancedView.swift` | server, data types, item-by-item types, maintenance |
 | `HealthKitRelayUITests/` | the setup flow end to end on a simulator (`Scripts/ui-test`) |

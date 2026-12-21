@@ -38,10 +38,16 @@ final class SyncStatus: ObservableObject {
     @Published var lastUploaded = 0 {
         didSet { UserDefaults.standard.set(lastUploaded, forKey: "lastUploaded") }
     }
+    /// How the last sync pass ended, in a word (SyncEngine.outcome): "ok", "locked", "upload
+    /// failed"... Kept across launches for the widget (WidgetBridge).
+    @Published var lastOutcome: String? {
+        didSet { UserDefaults.standard.set(lastOutcome, forKey: "lastOutcome") }
+    }
 
     private init() {
         lastSuccess = UserDefaults.standard.object(forKey: "lastSuccess") as? Date
         lastUploaded = UserDefaults.standard.integer(forKey: "lastUploaded")
+        lastOutcome = UserDefaults.standard.string(forKey: "lastOutcome")
     }
 }
 
@@ -822,10 +828,12 @@ actor SyncEngine {
         let failure = firstError
         lastFailure = failure
         if let failure { notePending(failure) } else { Log.info("sync: done, \(uploaded) uploaded") }
+        let outcome = Self.outcome(failure)
         await MainActor.run {
             let status = SyncStatus.shared
             status.detail = ""
             status.progress = nil
+            status.lastOutcome = outcome
             if failure is CancellationError {
                 Log.info("sync: stopped, out of background time")
             } else if let failure {

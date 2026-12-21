@@ -31,6 +31,9 @@ enum SyncTrigger: String, Sendable {
     case backgrounded
     /// A sync the user started that goes on after they leave the app (ContinuedSync, iOS 26).
     case continued
+    /// The widget's Sync button, or the Sync Now shortcut (SyncNowIntent): the app runs in the
+    /// background, not opened.
+    case widget
 
     /// The trigger of the sync the current task belongs to; tasks a sync starts inherit it.
     @TaskLocal static var current: SyncTrigger = .foreground

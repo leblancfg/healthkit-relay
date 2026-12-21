@@ -15,13 +15,17 @@ settings:
   base:
     SWIFT_VERSION: "5.0"
     MARKETING_VERSION: "1.0.0"
-    CURRENT_PROJECT_VERSION: "14"
+    CURRENT_PROJECT_VERSION: "15"
 targets:
   HealthKitRelay:
     type: application
     platform: iOS
     sources:
       - path: HealthKitRelay
+      # Shared with the widget extension: what the widget shows, and its Sync button's intent.
+      - path: Shared
+    dependencies:
+      - target: HealthRelayWidget
     # The list of HealthKit types is generated from the SDK of the Xcode doing the build, so a
     # newer Xcode syncs the types it adds with no code change. The generated file is committed,
     # so a machine without python3 still builds (with that file's types).
@@ -53,6 +57,8 @@ targets:
         NSLocalNetworkUsageDescription: Health Relay connects to the server you set up on your local network, for example a computer at home at 192.168.1.10, to send it your Health data.
         # Only HTTPS through the system's URL loading (exempt from export documentation).
         ITSAppUsesNonExemptEncryption: false
+        # The App Group shared with the widget (WidgetState.swift), as in the entitlements.
+        HKRAppGroup: group.$(HKR_BUNDLE_ID)
         # The app reads Health data and does nothing else.
         UIRequiredDeviceCapabilities: [healthkit]
         # Background app refresh (fetch) and the catch-up while charging (processing), fallbacks
@@ -75,6 +81,8 @@ targets:
         com.apple.developer.healthkit: true
         # Builds that read Health Records add: com.apple.developer.healthkit.access: [health-records]
         com.apple.developer.healthkit.background-delivery: true
+        # Shared with the widget: sync times and the server's address, no Health data.
+        com.apple.security.application-groups: [group.$(HKR_BUNDLE_ID)]
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: $(HKR_BUNDLE_ID)
@@ -87,6 +95,43 @@ targets:
         SWIFT_OBJC_BRIDGING_HEADER: HealthKitRelay/Support/HealthKitRelay-Bridging-Header.h
         ENABLE_USER_SCRIPT_SANDBOXING: NO
         # HKR_HEALTH_RECORDS (in HKR_SWIFT_CONDITIONS, Config/App.xcconfig) reads Health Records.
+        # HKR_APP: the app's side of the shared sources (Shared/).
+        SWIFT_ACTIVE_COMPILATION_CONDITIONS: $(inherited) $(HKR_SWIFT_CONDITIONS) HKR_APP
+  # Home Screen and Lock Screen widget: last upload, whether the server answers, a Sync button
+  # (which runs the sync in the app). It reads no Health data and has no HealthKit entitlement.
+  HealthRelayWidget:
+    type: app-extension
+    platform: iOS
+    sources:
+      - path: HealthRelayWidget
+      - path: Shared
+    info:
+      path: HealthRelayWidget/Info.plist
+      properties:
+        CFBundleDisplayName: Health Relay
+        CFBundleShortVersionString: $(MARKETING_VERSION)
+        CFBundleVersion: $(CURRENT_PROJECT_VERSION)
+        HKRAppGroup: group.$(HKR_BUNDLE_ID)
+        NSExtension:
+          NSExtensionPointIdentifier: com.apple.widgetkit-extension
+        # The widget checks that the server answers (GET /v1/server, no token): the same
+        # addresses as the app, local ones included.
+        NSAppTransportSecurity:
+          NSAllowsLocalNetworking: true
+        NSLocalNetworkUsageDescription: The Health Relay widget checks that the server you set up on your local network answers.
+    entitlements:
+      path: HealthRelayWidget/HealthRelayWidget.entitlements
+      properties:
+        com.apple.security.application-groups: [group.$(HKR_BUNDLE_ID)]
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: $(HKR_BUNDLE_ID).widget
+        DEVELOPMENT_TEAM: $(HKR_TEAM_ID)
+        CODE_SIGN_STYLE: Automatic
+        TARGETED_DEVICE_FAMILY: "1"
+        GENERATE_INFOPLIST_FILE: false
+        SKIP_INSTALL: YES
+        ENABLE_USER_SCRIPT_SANDBOXING: NO
         SWIFT_ACTIVE_COMPILATION_CONDITIONS: $(inherited) $(HKR_SWIFT_CONDITIONS)
   HealthKitRelayTests:
     type: bundle.unit-test

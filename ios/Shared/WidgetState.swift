@@ -150,6 +150,18 @@ struct WidgetStatus: Equatable, Sendable {
     var lastSuccess: Date?
     var symbol: String
 
+    /// The title for the Lock Screen's small spaces.
+    var shortTitle: String {
+        switch title {
+        case "Server unreachable": "Unreachable"
+        case "Allow Health access": "Health access"
+        case "No recent upload": "No upload"
+        case "Last sync failed": "Sync failed"
+        case "Not synced yet": "Not synced"
+        default: title
+        }
+    }
+
     /// No upload for this long is worth a look: the phone sleeps locked overnight (Health
     /// cannot be read then), so a few quiet hours are normal.
     static let staleAfter: TimeInterval = 12 * 60 * 60

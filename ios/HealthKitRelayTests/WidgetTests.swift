@@ -71,6 +71,7 @@ final class WidgetTests: XCTestCase {
         XCTAssertEqual(s.level, .error)
         XCTAssertEqual(s.title, "Server unreachable")
         XCTAssertTrue(s.detail.contains("VPN"))
+        XCTAssertEqual(s.shortTitle, "Unreachable", "fits the Lock Screen")
     }
 
     func testTheWidgetsOwnCheck() {

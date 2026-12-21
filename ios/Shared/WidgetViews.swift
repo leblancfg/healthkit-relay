@@ -65,7 +65,7 @@ struct StatusView: View {
             lastUpload
                 .font(.caption)
                 .foregroundStyle(.secondary)
-                .lineLimit(1)
+                .lineLimit(entry.status.lastSuccess == nil ? 2 : 1)
             Spacer(minLength: 0)
             if entry.status.level != .idle {
                 syncButton
@@ -115,7 +115,7 @@ struct StatusView: View {
     private var rectangular: some View {
         HStack(spacing: 6) {
             VStack(alignment: .leading, spacing: 1) {
-                Label(entry.status.title, systemImage: entry.status.symbol)
+                Label(entry.status.shortTitle, systemImage: entry.status.symbol)
                     .font(.headline)
                     .widgetAccentable()
                     .lineLimit(1)
@@ -164,7 +164,7 @@ struct StatusView: View {
                 Ago(date: last)
             }
         } else {
-            Text("Health Relay: \(entry.status.title)")
+            Text("Health Relay: \(entry.status.shortTitle)")
         }
     }
 }

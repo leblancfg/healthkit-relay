@@ -171,19 +171,31 @@ final class WidgetTests: XCTestCase {
         XCTAssertTrue(group.hasSuffix((Bundle.main.bundleIdentifier ?? "") + ".shared"), group)
     }
 
-    func testTheTokenStaysOutOfTheSharedGroup() throws {
-        // The app's items go to its default group, the first in keychain-access-groups: the
-        // app's own. A query limited to the shared group must not find the server settings.
+    func testOnlyTheWidgetsCopyOfTheTokenIsShared() throws {
+        // The app's own item goes to its default group, the first in keychain-access-groups.
+        // The shared group holds one copy for the widget (it uploads too, WidgetSync),
+        // readable only while the iPhone is unlocked, and Disconnect removes it.
         let saved = ServerSettings.load()
         defer { if saved.url.isEmpty { ServerSettings.clear() } else { try? saved.save() } }
         try ServerSettings(url: "https://h.example", token: "secret-token-widget-test").save()
         let group = try XCTUnwrap(WidgetStore.group)
         let query: [String: Any] = [kSecClass as String: kSecClassGenericPassword, kSecAttrAccessGroup as String: group,
-                                    kSecMatchLimit as String: kSecMatchLimitAll, kSecReturnData as String: true]
+                                    kSecMatchLimit as String: kSecMatchLimitAll, kSecReturnAttributes as String: true,
+                                    kSecReturnData as String: true]
         var items: CFTypeRef?
         let status = SecItemCopyMatching(query as CFDictionary, &items)
-        let found = (items as? [Data] ?? []).map { String(decoding: $0, as: UTF8.self) }
-        XCTAssertFalse(found.contains { $0.contains("secret-token-widget-test") }, "status \(status)")
+        let withToken = (items as? [[String: Any]] ?? []).filter {
+            String(decoding: $0[kSecValueData as String] as? Data ?? Data(), as: UTF8.self).contains("secret-token-widget-test")
+        }
+        XCTAssertEqual(withToken.count, 1, "status \(status)")
+        let item = try XCTUnwrap(withToken.first)
+        XCTAssertEqual(item[kSecAttrService as String] as? String, SharedKeychain.service, "not the app's own item")
+        XCTAssertEqual(item[kSecAttrAccount as String] as? String, ServerSettings.sharedAccount)
+        XCTAssertEqual(item[kSecAttrAccessible as String] as? String, kSecAttrAccessibleWhenUnlockedThisDeviceOnly as String)
+        XCTAssertEqual(ServerSettings.loadShared()?.token, "secret-token-widget-test")
+
+        ServerSettings.clear()
+        XCTAssertNil(ServerSettings.loadShared(), "Disconnect removes the widget's copy")
     }
 
     // MARK: The widget's server check

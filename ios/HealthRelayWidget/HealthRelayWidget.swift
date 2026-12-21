@@ -28,7 +28,10 @@ struct StatusWidget: Widget {
     var body: some WidgetConfiguration {
         StaticConfiguration(kind: WidgetStore.kind, provider: StatusProvider()) { entry in
             StatusView(entry: entry)
-                .containerBackground(.fill.tertiary, for: .widget)
+                // The system background: white in light mode, near-black in dark mode, as
+                // Apple's own widgets. (.fill.tertiary was translucent and looked washed out on
+                // a wallpaper.) The Lock Screen draws its own and ignores this.
+                .containerBackground(for: .widget) { Color(uiColor: .systemBackground) }
         }
         .configurationDisplayName("Health Relay")
         .description("Your recovery score from last night, and when your Health data last reached your server.")

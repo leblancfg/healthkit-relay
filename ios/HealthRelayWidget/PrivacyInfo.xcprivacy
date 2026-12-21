@@ -1,10 +1,13 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
 <!--
-  Privacy manifest of the widget extension. It reads no Health data, collects nothing and
-  tracks no one; its only request goes to the user's own server (GET /v1/server, no token).
-  It keeps what it shows in a Keychain group shared with the app, and uses no API that needs a
-  declared reason.
+  Privacy manifest of the widget extension. It collects nothing and tracks no one. Its
+  requests go only to the user's own server: GET /v1/server (no token), uploads of new Health
+  data while the iPhone is unlocked, and GET /v1/recovery. It keeps what it shows in a Keychain
+  group shared with the app, and its last recovery answer in its own UserDefaults.
+  APIs that need a declared reason:
+  - UserDefaults (CA92.1): the widget's own sync timing and cached recovery score, read only
+    by the widget.
 -->
 <plist version="1.0">
 <dict>
@@ -15,6 +18,15 @@
 	<key>NSPrivacyCollectedDataTypes</key>
 	<array/>
 	<key>NSPrivacyAccessedAPITypes</key>
-	<array/>
+	<array>
+		<dict>
+			<key>NSPrivacyAccessedAPIType</key>
+			<string>NSPrivacyAccessedAPICategoryUserDefaults</string>
+			<key>NSPrivacyAccessedAPITypeReasons</key>
+			<array>
+				<string>CA92.1</string>
+			</array>
+		</dict>
+	</array>
 </dict>
 </plist>

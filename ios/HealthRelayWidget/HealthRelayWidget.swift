@@ -10,6 +10,12 @@ import WidgetKit
 // the app has not run. At each reload it also sends what is new in Health, within a few
 // seconds (WidgetSync): a Home Screen widget reloads as it comes into view, while the iPhone
 // is unlocked and Health can be read. While locked it only shows the status.
+//
+// When the server computes it (GET /v1/recovery), the widget leads with the recovery score:
+// today's number in its zone colour, the last 5 days as a sparkline, and the three inputs
+// against their baseline (Recovery.swift). It asks at each reload while unlocked, at most
+// every 15 minutes, and shows the last answer in between. A server without it answers 404,
+// and the widget shows the sync status alone, as before.
 
 @main
 struct HealthRelayWidgets: WidgetBundle {
@@ -25,7 +31,7 @@ struct StatusWidget: Widget {
                 .containerBackground(.fill.tertiary, for: .widget)
         }
         .configurationDisplayName("Health Relay")
-        .description("When your Health data last reached your server, and whether the server answers.")
+        .description("Your recovery score from last night, and when your Health data last reached your server.")
         .supportedFamilies([.systemSmall, .systemMedium, .accessoryRectangular, .accessoryCircular, .accessoryInline])
     }
 }
@@ -42,15 +48,18 @@ struct StatusProvider: TimelineProvider {
     func placeholder(in context: Context) -> StatusEntry {
         StatusEntry(date: .now, status: WidgetStatus(level: .ok, title: "Uploaded", detail: "Syncing in the background",
                                                      lastSuccess: .now.addingTimeInterval(-12 * 60), symbol: "checkmark.circle.fill"),
-                    host: "health.example.com")
+                    host: "health.example.com", recovery: RecoverySummary.example)
     }
 
     func getSnapshot(in context: Context, completion: @escaping (StatusEntry) -> Void) {
-        completion(context.isPreview ? placeholder(in: context) : entry(probe: WidgetStore.load(WidgetProbe.self, WidgetStore.probeKey)))
+        completion(context.isPreview ? placeholder(in: context)
+                   : entry(probe: WidgetStore.load(WidgetProbe.self, WidgetStore.probeKey), recovery: RecoveryCache.load()))
     }
 
     func getTimeline(in context: Context, completion: @escaping (Timeline<StatusEntry>) -> Void) {
         Task {
+            // The recovery score comes from the server, in parallel with the sync.
+            async let recoveryTask = Self.recoveryIfDue()
             let sync = await WidgetSyncRunner.runIfDue(family: context.family)
             var probe = await Self.probeIfDue(skip: sync.reachedServer)
             if sync.reachedServer, let server = WidgetStore.load(WidgetSnapshot.self, WidgetStore.snapshotKey)?.server {
@@ -58,25 +67,44 @@ struct StatusProvider: TimelineProvider {
                 probe = WidgetProbe(server: server, reachable: true, checked: .now)
                 WidgetStore.save(probe, WidgetStore.probeKey)
             }
+            let recovery = await recoveryTask
             let now = Date.now
-            let first = entry(probe: probe, now: now)
+            let first = entry(probe: probe, recovery: recovery, now: now)
             // A second entry for when the last upload turns stale, so the widget turns orange
             // on time without a reload.
             var entries = [first]
             if first.status.level == .ok, let last = first.status.lastSuccess {
                 let stale = last.addingTimeInterval(WidgetStatus.staleAfter + 1)
-                if stale > now { entries.append(entry(probe: probe, now: stale)) }
+                if stale > now { entries.append(entry(probe: probe, recovery: recovery, now: stale)) }
             }
             let after = sync.result?.moreLeft == true ? Self.continueAfter : Self.reloadAfter
             completion(Timeline(entries: entries, policy: .after(now.addingTimeInterval(after))))
         }
     }
 
-    private func entry(probe: WidgetProbe?, now: Date = .now) -> StatusEntry {
+    private func entry(probe: WidgetProbe?, recovery: RecoveryCache?, now: Date = .now) -> StatusEntry {
         let snapshot = WidgetStore.load(WidgetSnapshot.self, WidgetStore.snapshotKey)
         let host = snapshot?.server.flatMap { URL(string: $0)?.host() }
         let run = WidgetStore.load(WidgetRun.self, WidgetStore.runKey)
-        return StatusEntry(date: now, status: WidgetStatus.make(snapshot, probe: probe, run: run, now: now), host: host)
+        let status = WidgetStatus.make(snapshot, probe: probe, run: run, now: now)
+        // Not set up or disconnected: no scores, whatever is cached.
+        let shown = status.level == .idle || snapshot?.problem == .revoked ? nil : recovery?.shown(server: snapshot?.server, now: now)
+        return StatusEntry(date: now, status: status, host: host, recovery: shown)
+    }
+
+    /// Asks the server for the recovery score when due, with the widget's copy of the token
+    /// (readable only while the iPhone is unlocked; locked, the last answer stays).
+    static func recoveryIfDue(now: Date = .now) async -> RecoveryCache? {
+        guard let server = WidgetStore.load(WidgetSnapshot.self, WidgetStore.snapshotKey)?.server else {
+            RecoveryCache.clear()
+            return nil
+        }
+        var token: String?
+        if let keychain = WidgetStore.sharedKeychain, keychain.status(ServerSettings.sharedAccount) != errSecInteractionNotAllowed,
+           let settings = ServerSettings.loadShared(keychain), settings.isComplete, settings.baseURL?.absoluteString == server {
+            token = settings.token
+        }
+        return await RecoveryFetch.refreshIfDue(server: server, token: token, now: now)
     }
 
     /// Checks the server unless it was checked lately; returns the newest probe.
@@ -179,6 +207,14 @@ enum WidgetSyncRunner {
         }
         return result
     }
+}
+
+#Preview("Medium", as: .systemMedium) {
+    StatusWidget()
+} timeline: {
+    StatusEntry(date: .now, status: WidgetStatus.make(
+        WidgetSnapshot(server: "https://health.example.com", lastSuccess: .now.addingTimeInterval(-720)), probe: nil),
+                host: "health.example.com", recovery: RecoverySummary.example)
 }
 
 #Preview("Small", as: .systemSmall) {

@@ -113,7 +113,20 @@ The widget extension (`HealthRelayWidget/`) shows:
   that stops answering, say a VPN turned off, shows red within about an hour even when the
   app has not run;
 - 12 hours without an upload in orange (a night locked is normal, Health is unreadable
-  then).
+  then);
+- the **recovery score** (`Shared/Recovery.swift`, `Shared/RecoveryViews.swift`, build 17),
+  when the server computes it: `GET /v1/recovery?days=5&tz=<the iPhone's zone>` with the
+  widget's copy of the token, at most every 15 minutes, only while unlocked (the token is
+  readable only then). The last answer stays in the extension's own `UserDefaults`, not the
+  shared group, and is shown for up to 36 hours, locked or offline. A `404` (an older server,
+  or no query API) means no score: the widget asks again 6 hours later and meanwhile shows
+  the status layouts. With a score, the medium widget shows it with its zone, a 5-day
+  sparkline on a fixed 0 to 100 scale (zone lines at 40 and 20, a gap for a day without a
+  score) and HRV, sleeping heart rate and sleep against their baseline, then the sync status
+  as a footer; small: score, zone and sparkline; Lock Screen rectangle: score and sparkline;
+  line: score and zone. Colours only in full-colour rendering; tinted and Lock Screen
+  rendering keep the shapes, and the zone is always written ("Good", "Fair", "Low"). The
+  method: [docs/recovery.md](../docs/recovery.md).
 
 **Sync from the widget** (`Shared/WidgetSync.swift`, build 16). A Home Screen widget is on
 screen only while the iPhone is unlocked, and WidgetKit may reload a widget as it becomes

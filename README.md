@@ -210,6 +210,10 @@ is off; its **Sync** button syncs without opening the app. On the Home Screen it
 what is new each time it refreshes while the iPhone is unlocked (a few seconds of steps,
 heart rate, sleep and other everyday types), so looking at your phone during the day keeps
 the server current. It does not make iOS run the app's own background syncs more often.
+With the query API on, the server also computes a daily **recovery score** from last night's
+heart rate variability, sleeping heart rate and sleep against your own last 60 days, and the
+widget leads with it: today's score in green, amber or red, and the last 5 days as a
+sparkline ([how it works](https://health-relay.leblancfg.com/recovery/)).
 </details>
 
 <details>

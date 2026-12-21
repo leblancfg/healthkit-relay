@@ -53,8 +53,11 @@ your Health data as it is. The App Store version of the app reads no clinical he
   Keychain group only Health Relay and its widget can read. That copy of the token can be
   read only while the iPhone is unlocked, on this device only. While the iPhone is unlocked,
   the widget reads new Health data with the access you gave the app (it cannot ask for more)
-  and sends it to your server, like the app; it keeps nothing. It also checks, without the
-  token, whether your server answers.
+  and sends it to your server, like the app. It also checks, without the token, whether your
+  server answers. If your server computes the recovery score, the widget asks for it with
+  that token and keeps the last answer (a score, zone and three numbers per day for 5 days)
+  in its own storage on the iPhone, protected until you first unlock it, so it can show it
+  while locked. Nothing else reads it; removing the widget or the app deletes it.
 - **Diagnostic log.** The app keeps a small log of sync steps and counts on the iPhone (no
   Health values). It leaves the iPhone only if you share it yourself from **Advanced ›
   Share Diagnostic Log**.

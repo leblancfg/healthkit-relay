@@ -2,9 +2,11 @@ import Foundation
 import Security
 
 // What the widget shows, shared by the app (which writes it) and the widget extension (which
-// reads it and checks the server). Both targets compile this file. Kept in a Keychain group the
-// two share (WidgetStore): times, counts and the server's address, never Health data or the
-// token.
+// reads it, checks the server and syncs a little, WidgetSync). Both targets compile this file.
+// Kept in a Keychain group the two share (WidgetStore): times, counts and the server's
+// address, never Health data. The same group holds the sync positions (AnchorStore) and a
+// copy of the server token the widget uploads with (ServerSettings.shareWithWidget), readable
+// only while the iPhone is unlocked.
 
 /// The app's side: written after each sync and whenever the server's state changes
 /// (WidgetBridge, app only).
@@ -58,6 +60,19 @@ struct WidgetProbe: Codable, Equatable, Sendable {
     var checked: Date
 }
 
+/// The widget's own last sync (WidgetSync), written by the extension.
+struct WidgetRun: Codable, Equatable, Sendable {
+    var server: String
+    var at: Date
+    var uploaded: Int
+    /// "ok" (every type the widget syncs is current), "partial" (out of time; the next
+    /// reload goes on), "locked", "upload failed"... (WidgetSync.Result.outcome).
+    var outcome: String
+    /// When a run last left every type it syncs current: shown as the last upload when newer
+    /// than the app's.
+    var current: Date?
+}
+
 /// Where the app and the widget keep what the widget shows: a Keychain access group the two
 /// share (`<team>.<app bundle id>.shared`), readable after the first unlock since a restart, so
 /// a Lock Screen widget reads it while the phone is locked. (An App Group would need to be
@@ -70,7 +85,7 @@ protocol WidgetBackend {
 }
 
 /// Generic password items in the shared group, one per key.
-struct SharedKeychain: WidgetBackend {
+struct SharedKeychain: WidgetBackend, Sendable {
     let group: String
     static let service = "health-relay-widget"
 
@@ -88,13 +103,26 @@ struct SharedKeychain: WidgetBackend {
         return item as? Data
     }
 
+    /// errSecSuccess, errSecItemNotFound, or errSecInteractionNotAllowed while the iPhone is
+    /// locked (for an item readable only when unlocked).
+    func status(_ key: String) -> OSStatus {
+        var q = query(key)
+        q[kSecMatchLimit as String] = kSecMatchLimitOne
+        return SecItemCopyMatching(q as CFDictionary, nil)
+    }
+
     func set(_ data: Data?, _ key: String) {
+        set(data, key, accessible: kSecAttrAccessibleAfterFirstUnlockThisDeviceOnly)
+    }
+
+    /// What the widget shows is readable after the first unlock (a Lock Screen widget shows it
+    /// while locked); the token only when unlocked (ServerSettings.shareWithWidget).
+    func set(_ data: Data?, _ key: String, accessible: CFString) {
         guard let data else {
             SecItemDelete(query(key) as CFDictionary)
             return
         }
-        let update: [String: Any] = [kSecValueData as String: data,
-                                     kSecAttrAccessible as String: kSecAttrAccessibleAfterFirstUnlockThisDeviceOnly]
+        let update: [String: Any] = [kSecValueData as String: data, kSecAttrAccessible as String: accessible]
         if SecItemUpdate(query(key) as CFDictionary, update as CFDictionary) == errSecItemNotFound {
             SecItemAdd(query(key).merging(update) { $1 } as CFDictionary, nil)
         }
@@ -113,6 +141,7 @@ extension UserDefaults: WidgetBackend {
 enum WidgetStore {
     static let snapshotKey = "widgetSnapshot"
     static let probeKey = "widgetProbe"
+    static let runKey = "widgetRun"
     /// The kind of the status widget, for WidgetCenter.
     static let kind = "HealthRelayStatus"
 
@@ -122,7 +151,8 @@ enum WidgetStore {
         (Bundle.main.object(forInfoDictionaryKey: "HKRKeychainGroup") as? String).flatMap { $0.isEmpty ? nil : $0 }
     }
 
-    static var shared: WidgetBackend? { group.map(SharedKeychain.init(group:)) }
+    static var shared: WidgetBackend? { sharedKeychain }
+    static var sharedKeychain: SharedKeychain? { group.map(SharedKeychain.init(group:)) }
 
     static func load<T: Decodable>(_ type: T.Type, _ key: String, _ backend: WidgetBackend? = Self.shared) -> T? {
         guard let data = backend?.data(key) else { return nil }
@@ -178,12 +208,19 @@ struct WidgetStatus: Equatable, Sendable {
         return r
     }
 
-    static func make(_ snapshot: WidgetSnapshot?, probe: WidgetProbe?, now: Date = .now) -> WidgetStatus {
+    /// The last time everything was current: the app's last sync, or the widget's own when it
+    /// is newer (same server, every type it syncs current).
+    static func lastSuccess(_ s: WidgetSnapshot, _ run: WidgetRun?) -> Date? {
+        guard let run, run.server == s.server, let current = run.current else { return s.lastSuccess }
+        return max(current, s.lastSuccess ?? current)
+    }
+
+    static func make(_ snapshot: WidgetSnapshot?, probe: WidgetProbe?, run: WidgetRun? = nil, now: Date = .now) -> WidgetStatus {
         guard let s = snapshot, s.server != nil, s.problem != .notConfigured else {
             return WidgetStatus(level: .idle, title: "Not set up", detail: "Open Health Relay to connect a server",
                                 lastSuccess: nil, symbol: "link")
         }
-        let last = s.lastSuccess
+        let last = lastSuccess(s, run)
         if s.problem == .revoked {
             return WidgetStatus(level: .error, title: "Disconnected", detail: "The server no longer accepts this iPhone",
                                 lastSuccess: last, symbol: "link.badge.plus")

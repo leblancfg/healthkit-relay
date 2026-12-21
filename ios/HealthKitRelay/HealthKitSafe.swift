@@ -1,6 +1,24 @@
 import Foundation
 import HealthKit
 
+enum SyncError: LocalizedError {
+    case locked
+    case disallowed(String)
+    case notAuthorized
+    case noAnchor
+    case noAccess
+
+    var errorDescription: String? {
+        switch self {
+        case .locked: "Health data cannot be read while this iPhone is locked. Health Relay syncs after you unlock it."
+        case let .disallowed(reason): "Health refused the request: \(reason)"
+        case .notAuthorized: "Health Relay has no access to this data in Health."
+        case .noAnchor: "Health gave an incomplete answer. Health Relay tries again at the next sync."
+        case .noAccess: "Health Relay cannot read any Health data yet. Pull down to try again, or allow access in Settings › Privacy & Security › Health › Health Relay."
+        }
+    }
+}
+
 // HealthKit reports some misuse with Objective-C exceptions instead of errors: an observer
 // query for vision prescriptions, a type an app may not request, an activity-summary predicate
 // without a calendar... Swift cannot catch those, so one would end the app. Every query here is

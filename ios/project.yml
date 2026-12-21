@@ -15,7 +15,7 @@ settings:
   base:
     SWIFT_VERSION: "5.0"
     MARKETING_VERSION: "1.0.0"
-    CURRENT_PROJECT_VERSION: "15"
+    CURRENT_PROJECT_VERSION: "16"
 targets:
   HealthKitRelay:
     type: application
@@ -81,9 +81,10 @@ targets:
         com.apple.developer.healthkit: true
         # Builds that read Health Records add: com.apple.developer.healthkit.access: [health-records]
         com.apple.developer.healthkit.background-delivery: true
-        # The app's own group first: it stays the default for the app's items (the server
-        # token), which the widget cannot read. The second is shared with the widget: sync
-        # times and the server's address, no Health data. Team-prefixed Keychain groups need no
+        # The app's own group first: it stays the default for the app's items (its copy of the
+        # server token), which the widget cannot read. The second is shared with the widget: sync
+        # times, the server's address, the sync positions and the widget's copy of the token
+        # (readable only while unlocked); no Health data. Team-prefixed Keychain groups need no
         # registration in the developer portal (an App Group would).
         keychain-access-groups:
           - $(AppIdentifierPrefix)$(HKR_BUNDLE_ID)
@@ -103,14 +104,31 @@ targets:
         # HKR_APP: the app's side of the shared sources (Shared/).
         SWIFT_ACTIVE_COMPILATION_CONDITIONS: $(inherited) $(HKR_SWIFT_CONDITIONS) HKR_APP
   # Home Screen and Lock Screen widget: last upload, whether the server answers, a Sync button
-  # (which runs the sync in the app). It reads no Health data and has no HealthKit entitlement.
-  # Automatic signing registers its App ID (<bundle id>.widget); nothing else to set up.
+  # (which runs the sync in the app). At each timeline reload it also sends what is new in
+  # Health, for a few seconds, while the iPhone is unlocked (Shared/WidgetSync.swift): it reads
+  # Health with the app's authorization (HealthKit entitlement, no sheet of its own) and moves
+  # the app's sync positions, kept in the shared Keychain group. Automatic signing registers
+  # its App ID (<bundle id>.widget) with the HealthKit capability; nothing else to set up.
   HealthRelayWidget:
     type: app-extension
     platform: iOS
     sources:
       - path: HealthRelayWidget
       - path: Shared
+      # What reading, encoding and sending a page takes; the sync engine stays in the app.
+      - path: HealthKitRelay/AnchorStore.swift
+      - path: HealthKitRelay/AppDirectory.swift
+      - path: HealthKitRelay/HealthKitSafe.swift
+      - path: HealthKitRelay/HealthTypes.swift
+      - path: HealthKitRelay/Generated/SDKHealthTypes.swift
+      - path: HealthKitRelay/JSON.swift
+      - path: HealthKitRelay/Log.swift
+      - path: HealthKitRelay/SampleEncoder.swift
+      - path: HealthKitRelay/Settings.swift
+      - path: HealthKitRelay/Units.swift
+      - path: HealthKitRelay/WireFormat.swift
+      - path: HealthKitRelay/Support/Once.swift
+      - path: HealthKitRelay/Support/HKRObjC.m
     info:
       path: HealthRelayWidget/Info.plist
       properties:
@@ -124,11 +142,17 @@ targets:
         # addresses as the app, local ones included.
         NSAppTransportSecurity:
           NSAllowsLocalNetworking: true
-        NSLocalNetworkUsageDescription: The Health Relay widget checks that the server you set up on your local network answers.
+        NSLocalNetworkUsageDescription: The Health Relay widget checks that the server you set up on your local network answers, and sends it new Health data.
+        # The widget never asks for access (an extension cannot show Health's sheet); it reads
+        # what you allowed the app.
+        NSHealthShareUsageDescription: Health Relay reads the Health data you allow and copies it to the server you set up, such as a computer at home, so you keep a copy of your history that you control.
     entitlements:
       path: HealthRelayWidget/HealthRelayWidget.entitlements
       properties:
-        # Only the shared group: the widget never sees the app's token.
+        # Reads Health with the app's authorization (no background delivery).
+        com.apple.developer.healthkit: true
+        # Only the shared group: what the widget shows, the sync positions, and a copy of the
+        # server token readable only while the iPhone is unlocked (ServerSettings.shareWithWidget).
         keychain-access-groups: [$(AppIdentifierPrefix)$(HKR_BUNDLE_ID).shared]
     settings:
       base:
@@ -139,6 +163,7 @@ targets:
         GENERATE_INFOPLIST_FILE: false
         SKIP_INSTALL: YES
         ENABLE_USER_SCRIPT_SANDBOXING: NO
+        SWIFT_OBJC_BRIDGING_HEADER: HealthKitRelay/Support/HealthKitRelay-Bridging-Header.h
         SWIFT_ACTIVE_COMPILATION_CONDITIONS: $(inherited) $(HKR_SWIFT_CONDITIONS)
   HealthKitRelayTests:
     type: bundle.unit-test

@@ -31,6 +31,9 @@ enum WidgetBridge {
 
     /// Writes the snapshot, and asks for a widget reload if it shows something new.
     static func publish() async {
+        // The widget's copy of the address and token (it uploads too, WidgetSync): written
+        // here as well for an update from build 15, and after a write the lock refused.
+        AppModel.shared.settings.shareWithWidget()
         let pending = await SyncEngine.shared.pending
         let snapshot = make(model: AppModel.shared, status: SyncStatus.shared, pending: pending, now: .now)
         let old = WidgetStore.load(WidgetSnapshot.self, WidgetStore.snapshotKey)

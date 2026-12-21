@@ -86,7 +86,7 @@ final class AppModelTests: XCTestCase {
     override func tearDown() async throws {
         URLProtocol.unregisterClass(StubServer.self)
         AddressHandoff.noRedirects = AddressHandoff.session()
-        try? FileManager.default.removeItem(at: AnchorStore().directory.appendingPathComponent(marker + ".txt"))
+        AnchorStore().removeValue(for: marker)
         if saved.0.url.isEmpty { ServerSettings.clear() } else { try saved.0.save() }
         UserDefaults.standard.set(saved.1, forKey: "pairedDevice")
         UserDefaults.standard.set(saved.2, forKey: "tokenUpgradeTried")

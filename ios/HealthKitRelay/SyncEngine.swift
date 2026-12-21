@@ -2,24 +2,6 @@ import Foundation
 import HealthKit
 import UIKit
 
-enum SyncError: LocalizedError {
-    case locked
-    case disallowed(String)
-    case notAuthorized
-    case noAnchor
-    case noAccess
-
-    var errorDescription: String? {
-        switch self {
-        case .locked: "Health data cannot be read while this iPhone is locked. Health Relay syncs after you unlock it."
-        case let .disallowed(reason): "Health refused the request: \(reason)"
-        case .notAuthorized: "Health Relay has no access to this data in Health."
-        case .noAnchor: "Health gave an incomplete answer. Health Relay tries again at the next sync."
-        case .noAccess: "Health Relay cannot read any Health data yet. Pull down to try again, or allow access in Settings › Privacy & Security › Health › Health Relay."
-        }
-    }
-}
-
 /// What the UI shows. Updated by the engine on the main actor.
 @MainActor
 final class SyncStatus: ObservableObject {
@@ -934,7 +916,7 @@ actor SyncEngine {
             markPending(.locked)
             throw SyncError.locked
         }
-        return Context(owner: owner(settings), uploader: Uploader(settings: settings), device: await Self.deviceInfo(),
+        return Context(owner: owner(settings), uploader: Uploader(settings: settings), device: await DeviceInfo.json(),
                        trigger: SyncTrigger.current, appState: state.state)
     }
 
@@ -972,7 +954,8 @@ actor SyncEngine {
                 // missing, history must still come when access is granted.
                 if previous != nil {
                     guard owns(ctx.owner) else { throw UploadError.notConfigured }
-                    try anchors.save(page.anchor, for: key)
+                    // From where it was only: the widget may have moved it on meanwhile.
+                    try anchors.apply(try anchors.commit(page.anchor, for: key, from: stored))
                 }
                 return total
             }
@@ -1335,21 +1318,6 @@ actor SyncEngine {
             return String(identifier.dropFirst(p.count))
         }
         return identifier
-    }
-
-    @MainActor
-    private static func deviceInfo() -> JSON {
-        var info = utsname()
-        uname(&info)
-        let model = withUnsafeBytes(of: &info.machine) { buf in
-            String(decoding: buf.prefix(while: { $0 != 0 }), as: UTF8.self)
-        }
-        return [
-            "model": .string(model),
-            "system_version": .string(UIDevice.current.systemVersion),
-            "app_version": .string(Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? ""),
-            "sdk": .string(SDKHealthTypes.sdk),
-        ]
     }
 }
 

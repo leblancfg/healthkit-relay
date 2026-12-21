@@ -1,12 +1,15 @@
 import AppIntents
+import HealthKit
 import SwiftUI
 import WidgetKit
 
 // The status widget: when Health Relay last uploaded, and whether the server answers, on the
-// Home Screen and the Lock Screen, with a Sync button. It reads what the app wrote to the App
-// Group (WidgetSnapshot) and checks the server itself at each reload (ServerProbe, no token),
-// so a server that stops answering (a VPN turned off) shows even when the app has not run.
-// It reads no Health data: syncing stays in the app (SyncNowIntent runs there).
+// Home Screen and the Lock Screen, with a Sync button. It reads what the app wrote to the
+// shared Keychain group (WidgetSnapshot) and checks the server itself at each reload
+// (ServerProbe, no token), so a server that stops answering (a VPN turned off) shows even when
+// the app has not run. At each reload it also sends what is new in Health, within a few
+// seconds (WidgetSync): a Home Screen widget reloads as it comes into view, while the iPhone
+// is unlocked and Health can be read. While locked it only shows the status.
 
 @main
 struct HealthRelayWidgets: WidgetBundle {
@@ -31,6 +34,8 @@ struct StatusProvider: TimelineProvider {
     /// WidgetKit asks again after this; it spreads reloads over a daily budget (40 to 70 for
     /// a widget seen often), so this is a wish, not a schedule.
     static let reloadAfter: TimeInterval = 30 * 60
+    /// After a sync the budget cut short: the next reload goes on (also a wish).
+    static let continueAfter: TimeInterval = 5 * 60
     /// The server is checked again only after this: reloads can come close together.
     static let probeEvery: TimeInterval = 10 * 60
 
@@ -46,7 +51,13 @@ struct StatusProvider: TimelineProvider {
 
     func getTimeline(in context: Context, completion: @escaping (Timeline<StatusEntry>) -> Void) {
         Task {
-            let probe = await Self.probeIfDue()
+            let sync = await WidgetSyncRunner.runIfDue(family: context.family)
+            var probe = await Self.probeIfDue(skip: sync.reachedServer)
+            if sync.reachedServer, let server = WidgetStore.load(WidgetSnapshot.self, WidgetStore.snapshotKey)?.server {
+                // The server took a page: it answers.
+                probe = WidgetProbe(server: server, reachable: true, checked: .now)
+                WidgetStore.save(probe, WidgetStore.probeKey)
+            }
             let now = Date.now
             let first = entry(probe: probe, now: now)
             // A second entry for when the last upload turns stale, so the widget turns orange
@@ -56,25 +67,117 @@ struct StatusProvider: TimelineProvider {
                 let stale = last.addingTimeInterval(WidgetStatus.staleAfter + 1)
                 if stale > now { entries.append(entry(probe: probe, now: stale)) }
             }
-            completion(Timeline(entries: entries, policy: .after(now.addingTimeInterval(Self.reloadAfter))))
+            let after = sync.result?.moreLeft == true ? Self.continueAfter : Self.reloadAfter
+            completion(Timeline(entries: entries, policy: .after(now.addingTimeInterval(after))))
         }
     }
 
     private func entry(probe: WidgetProbe?, now: Date = .now) -> StatusEntry {
         let snapshot = WidgetStore.load(WidgetSnapshot.self, WidgetStore.snapshotKey)
         let host = snapshot?.server.flatMap { URL(string: $0)?.host() }
-        return StatusEntry(date: now, status: WidgetStatus.make(snapshot, probe: probe, now: now), host: host)
+        let run = WidgetStore.load(WidgetRun.self, WidgetStore.runKey)
+        return StatusEntry(date: now, status: WidgetStatus.make(snapshot, probe: probe, run: run, now: now), host: host)
     }
 
     /// Checks the server unless it was checked lately; returns the newest probe.
-    static func probeIfDue(now: Date = .now) async -> WidgetProbe? {
+    static func probeIfDue(now: Date = .now, skip: Bool = false) async -> WidgetProbe? {
         let old = WidgetStore.load(WidgetProbe.self, WidgetStore.probeKey)
+        if skip { return old }
         guard let server = WidgetStore.load(WidgetSnapshot.self, WidgetStore.snapshotKey)?.server else { return old }
         if let old, old.server == server, now.timeIntervalSince(old.checked) < probeEvery { return old }
         guard let reachable = await ServerProbe.check(server) else { return old }
         let probe = WidgetProbe(server: server, reachable: reachable, checked: .now)
         WidgetStore.save(probe, WidgetStore.probeKey)
         return probe
+    }
+}
+
+/// Runs WidgetSync from the timeline provider: one run at a time in this process, and at most
+/// one a minute across the widget's instances and families.
+enum WidgetSyncRunner {
+    struct Outcome {
+        var result: WidgetSync.Result?
+        /// The server confirmed at least one page.
+        var reachedServer: Bool { (result?.uploaded ?? 0) > 0 }
+    }
+
+    private actor Gate {
+        var running = false
+        func enter() -> Bool {
+            if running { return false }
+            running = true
+            return true
+        }
+        func leave() { running = false }
+    }
+
+    private static let gate = Gate()
+    static let minimumInterval: TimeInterval = 60
+    private static let lastRunKey = "widgetSyncLastRun"
+    private static let nextKeyKey = "widgetSyncNextKey"
+
+    static func runIfDue(family: WidgetFamily, now: Date = .now) async -> Outcome {
+        let defaults = UserDefaults.standard
+        if let last = defaults.object(forKey: lastRunKey) as? Date, now.timeIntervalSince(last) < minimumInterval, last <= now {
+            return Outcome(result: nil)
+        }
+        guard await gate.enter() else { return Outcome(result: nil) }
+        defer { Task { await gate.leave() } }
+        defaults.set(now, forKey: lastRunKey)
+        let result = await run()
+        defaults.set(result.nextKey, forKey: nextKeyKey)
+        if result.skipped != .locked {
+            Log.info("widget sync (\(family.description)): \(result.outcome), \(result.uploaded) items, "
+                + "\(result.typesCurrent)/\(result.typesTried) types current")
+        }
+        return Outcome(result: result)
+    }
+
+    private static func run() async -> WidgetSync.Result {
+        var result = WidgetSync.Result()
+        guard let keychain = WidgetStore.sharedKeychain, let positions = AnchorStore.shared, HKHealthStore.isHealthDataAvailable() else {
+            result.skipped = .notConfigured
+            return result
+        }
+        // The token copy is readable only while the iPhone is unlocked: locked, nothing is tried.
+        if keychain.status(ServerSettings.sharedAccount) == errSecInteractionNotAllowed {
+            result.skipped = .locked
+            return result
+        }
+        guard let settings = ServerSettings.loadShared(keychain), settings.isComplete,
+              let server = settings.baseURL?.absoluteString else {
+            result.skipped = .notConfigured
+            return result
+        }
+        guard positions.existingEpoch != nil else {
+            result.skipped = .notReady
+            return result
+        }
+        let keys = positions.anchoredKeys().filter { key in
+            HealthTypes.named(key)?.sampleType.map(WidgetSync.syncs) ?? false
+        }
+        guard !keys.isEmpty else {
+            result.skipped = .notReady
+            return result
+        }
+        let budget = WidgetSync.Budget()
+        result = await WidgetSync.run(
+            keys: WidgetSync.order(keys, from: UserDefaults.standard.string(forKey: nextKeyKey)),
+            positions: positions,
+            owner: {
+                guard let s = ServerSettings.loadShared(keychain), s.isComplete, let epoch = positions.existingEpoch else { return nil }
+                return s.connectionKey + ":" + epoch
+            },
+            pages: WidgetSync.HealthPages(maxBytes: budget.maxBytes),
+            uploads: WidgetSync.Sender(settings: settings, device: await DeviceInfo.json()),
+            budget: budget)
+        if result.skipped == nil {
+            let old = WidgetStore.load(WidgetRun.self, WidgetStore.runKey)
+            let current = result.complete ? Date.now : (old?.server == server ? old?.current : nil)
+            WidgetStore.save(WidgetRun(server: server, at: .now, uploaded: result.uploaded, outcome: result.outcome, current: current),
+                             WidgetStore.runKey)
+        }
+        return result
     }
 }
 

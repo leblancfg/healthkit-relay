@@ -10,6 +10,25 @@ server releases and the app are versioned separately.
 
 ## Unreleased
 
+### App 1.0.0 (17)
+
+- The widget shows your **recovery score** when the server computes it: today's score
+  (0 to 100) in its zone colour, the last 5 days as a sparkline, and heart rate variability,
+  sleeping heart rate and sleep against your usual, with the sync status as a footer. Small,
+  medium and the Lock Screen's rectangle and line. It asks the server at each refresh while
+  the iPhone is unlocked (at most every 15 minutes), keeps the last answer in its own storage
+  for when it is locked or offline, and goes back to the sync status alone with a server
+  that does not compute it. See [Recovery score](recovery.md).
+
+### Server: recovery score
+
+- `GET /v1/recovery?days=5&tz=...`: a daily recovery score from last night's HRV, sleeping
+  heart rate and sleep, each against the previous 60 days, with green, amber and red zones,
+  and wrist temperature and respiratory rate as flags. Any valid token may call it, a
+  paired iPhone's too: it returns a few numbers per day, not samples. Needs the query API
+  (`-query-duckdb`); without it the route does not exist (404). Answers are cached for 5
+  minutes. The method: [Recovery score](recovery.md).
+
 ### App 1.0.0 (16)
 
 - The **widget syncs on its own** while the iPhone is unlocked: at each refresh (on the Home

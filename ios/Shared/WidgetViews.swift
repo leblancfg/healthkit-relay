@@ -9,6 +9,9 @@ struct StatusEntry: TimelineEntry {
     var date: Date
     var status: WidgetStatus
     var host: String?
+    /// The server's last recovery answer (Recovery.swift); nil: none yet, or a server without
+    /// it, and the widget shows the sync status alone.
+    var recovery: RecoverySummary? = nil
 }
 
 struct StatusView: View {
@@ -28,12 +31,16 @@ struct StatusView: View {
     }
 
     var body: some View {
-        switch family {
-        case .accessoryInline: inline
-        case .accessoryCircular: circular
-        case .accessoryRectangular: rectangular
-        case .systemMedium: medium
-        default: small
+        if let recovery = entry.recovery, recovery.latest != nil, family != .accessoryCircular {
+            RecoveryView(entry: entry, recovery: recovery, family: family)
+        } else {
+            switch family {
+            case .accessoryInline: inline
+            case .accessoryCircular: circular
+            case .accessoryRectangular: rectangular
+            case .systemMedium: medium
+            default: small
+            }
         }
     }
 

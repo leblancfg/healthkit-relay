@@ -132,6 +132,10 @@ func TestOpenAPIMatchesRoutes(t *testing.T) {
 				if none != 401 || up != 401 || rd != 401 || admin >= 300 {
 					t.Errorf("%s (admin): none %d, upload %d, read %d, admin %d", key, none, up, rd, admin)
 				}
+			case "any":
+				if none != 401 || up != 200 || rd != 200 || admin != 200 {
+					t.Errorf("%s (any token): none %d, upload %d, read %d, admin %d", key, none, up, rd, admin)
+				}
 			case "none":
 				if none != 200 || op.Security == nil || len(*op.Security) != 0 {
 					t.Errorf("%s (public): %d, security %v", key, none, op.Security)

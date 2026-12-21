@@ -83,6 +83,7 @@ nav:
   - Pairing an iPhone: pairing.md
   - Data model & querying: data.md
   - Query API: query-api.md
+  - Recovery score: recovery.md
   - Grafana: grafana.md
   - Backups: backups.md
   - Security & privacy: security.md

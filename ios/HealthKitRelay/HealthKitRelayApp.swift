@@ -51,8 +51,8 @@ final class AppDelegate: NSObject, UIApplicationDelegate {
             }
         }
         Task { await SyncEngine.shared.startObserving() }
-        // The widget's snapshot follows the sync state; only once the Keychain and the App
-        // Group can be read (after the first unlock since a restart), or it would say "not set up".
+        // The widget's snapshot follows the sync state; only once the Keychain can be read
+        // (after the first unlock since a restart), or it would say "not set up".
         if application.isProtectedDataAvailable { WidgetBridge.start() }
         NotificationCenter.default.addObserver(
             forName: UIApplication.protectedDataDidBecomeAvailableNotification, object: nil, queue: .main

@@ -1,8 +1,10 @@
 import Foundation
+import Security
 
 // What the widget shows, shared by the app (which writes it) and the widget extension (which
-// reads it and checks the server). Both targets compile this file. Kept in the App Group's
-// UserDefaults: times, counts and the server's address, never Health data or the token.
+// reads it and checks the server). Both targets compile this file. Kept in a Keychain group the
+// two share (WidgetStore): times, counts and the server's address, never Health data or the
+// token.
 
 /// The app's side: written after each sync and whenever the server's state changes
 /// (WidgetBridge, app only).
@@ -56,30 +58,80 @@ struct WidgetProbe: Codable, Equatable, Sendable {
     var checked: Date
 }
 
-/// The App Group's UserDefaults; nil when the group is missing (a build without it).
+/// Where the app and the widget keep what the widget shows: a Keychain access group the two
+/// share (`<team>.<app bundle id>.shared`), readable after the first unlock since a restart, so
+/// a Lock Screen widget reads it while the phone is locked. (An App Group would need to be
+/// registered in the developer portal; a Keychain group within the team needs nothing.) The
+/// app's own items, the server token among them, stay in the app's default group, which the
+/// widget cannot read.
+protocol WidgetBackend {
+    func data(_ key: String) -> Data?
+    func set(_ data: Data?, _ key: String)
+}
+
+/// Generic password items in the shared group, one per key.
+struct SharedKeychain: WidgetBackend {
+    let group: String
+    static let service = "health-relay-widget"
+
+    private func query(_ key: String) -> [String: Any] {
+        [kSecClass as String: kSecClassGenericPassword, kSecAttrService as String: Self.service,
+         kSecAttrAccount as String: key, kSecAttrAccessGroup as String: group]
+    }
+
+    func data(_ key: String) -> Data? {
+        var q = query(key)
+        q[kSecReturnData as String] = true
+        q[kSecMatchLimit as String] = kSecMatchLimitOne
+        var item: CFTypeRef?
+        guard SecItemCopyMatching(q as CFDictionary, &item) == errSecSuccess else { return nil }
+        return item as? Data
+    }
+
+    func set(_ data: Data?, _ key: String) {
+        guard let data else {
+            SecItemDelete(query(key) as CFDictionary)
+            return
+        }
+        let update: [String: Any] = [kSecValueData as String: data,
+                                     kSecAttrAccessible as String: kSecAttrAccessibleAfterFirstUnlockThisDeviceOnly]
+        if SecItemUpdate(query(key) as CFDictionary, update as CFDictionary) == errSecItemNotFound {
+            SecItemAdd(query(key).merging(update) { $1 } as CFDictionary, nil)
+        }
+    }
+}
+
+/// Tests keep the store in a UserDefaults suite.
+extension UserDefaults: WidgetBackend {
+    func set(_ data: Data?, _ key: String) {
+        if let data { set(data, forKey: key) } else { removeObject(forKey: key) }
+    }
+
+    func data(_ key: String) -> Data? { data(forKey: key) }
+}
+
 enum WidgetStore {
     static let snapshotKey = "widgetSnapshot"
     static let probeKey = "widgetProbe"
     /// The kind of the status widget, for WidgetCenter.
     static let kind = "HealthRelayStatus"
 
-    /// Info.plist's HKRAppGroup (group.<bundle id of the app>), the same in app and widget.
-    static var groupID: String? { Bundle.main.object(forInfoDictionaryKey: "HKRAppGroup") as? String }
+    /// Info.plist's HKRKeychainGroup (`$(AppIdentifierPrefix)<app bundle id>.shared`), the same
+    /// in app and widget, as in their keychain-access-groups entitlements.
+    static var group: String? {
+        (Bundle.main.object(forInfoDictionaryKey: "HKRKeychainGroup") as? String).flatMap { $0.isEmpty ? nil : $0 }
+    }
 
-    static var defaults: UserDefaults? { groupID.flatMap { UserDefaults(suiteName: $0) } }
+    static var shared: WidgetBackend? { group.map(SharedKeychain.init(group:)) }
 
-    static func load<T: Decodable>(_ type: T.Type, _ key: String, _ defaults: UserDefaults? = Self.defaults) -> T? {
-        guard let data = defaults?.data(forKey: key) else { return nil }
+    static func load<T: Decodable>(_ type: T.Type, _ key: String, _ backend: WidgetBackend? = Self.shared) -> T? {
+        guard let data = backend?.data(key) else { return nil }
         return try? JSONDecoder().decode(type, from: data)
     }
 
-    static func save<T: Encodable>(_ value: T?, _ key: String, _ defaults: UserDefaults? = Self.defaults) {
-        guard let defaults else { return }
-        if let value, let data = try? JSONEncoder().encode(value) {
-            defaults.set(data, forKey: key)
-        } else {
-            defaults.removeObject(forKey: key)
-        }
+    static func save<T: Encodable>(_ value: T?, _ key: String, _ backend: WidgetBackend? = Self.shared) {
+        guard let backend else { return }
+        backend.set(value.flatMap { try? JSONEncoder().encode($0) }, key)
     }
 }
 

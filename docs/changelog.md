@@ -21,7 +21,7 @@ server releases and the app are versioned separately.
   the app: the sync runs in the app, after an unlock. Batches and heartbeats name it `widget`
   (server: counted under `trigger="widget"`; older servers count it as `unknown`).
 - The app shares sync times and the server's address (no token, no Health data) with its
-  widget through an App Group.
+  widget through a Keychain group on the iPhone; the token stays in the app's own group.
 
 ### Server
 

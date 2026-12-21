@@ -3,7 +3,8 @@ import Foundation
 import UIKit
 import WidgetKit
 
-/// The app's side of the widget: writes what it shows to the App Group (WidgetSnapshot) when
+/// The app's side of the widget: writes what it shows to the shared Keychain group
+/// (WidgetSnapshot, WidgetStore) when
 /// the sync state or the server's state changes, asks WidgetKit to reload only when the
 /// widget would show something new, and runs the widget's Sync button (SyncNowIntent).
 @MainActor
@@ -13,7 +14,7 @@ enum WidgetBridge {
     /// Follows SyncStatus and AppModel from launch on. Changes come in bursts (a sync start and
     /// end, the server's answer): one write a second at most.
     static func start() {
-        guard watching == nil, WidgetStore.defaults != nil else { return }
+        guard watching == nil, WidgetStore.shared != nil else { return }
         let status = SyncStatus.shared, model = AppModel.shared
         watching = Publishers.MergeMany(
             status.$running.map { _ in () }.eraseToAnyPublisher(),

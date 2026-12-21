@@ -57,8 +57,8 @@ targets:
         NSLocalNetworkUsageDescription: Health Relay connects to the server you set up on your local network, for example a computer at home at 192.168.1.10, to send it your Health data.
         # Only HTTPS through the system's URL loading (exempt from export documentation).
         ITSAppUsesNonExemptEncryption: false
-        # The App Group shared with the widget (WidgetState.swift), as in the entitlements.
-        HKRAppGroup: group.$(HKR_BUNDLE_ID)
+        # The Keychain group shared with the widget (WidgetState.swift), as in the entitlements.
+        HKRKeychainGroup: $(AppIdentifierPrefix)$(HKR_BUNDLE_ID).shared
         # The app reads Health data and does nothing else.
         UIRequiredDeviceCapabilities: [healthkit]
         # Background app refresh (fetch) and the catch-up while charging (processing), fallbacks
@@ -81,8 +81,13 @@ targets:
         com.apple.developer.healthkit: true
         # Builds that read Health Records add: com.apple.developer.healthkit.access: [health-records]
         com.apple.developer.healthkit.background-delivery: true
-        # Shared with the widget: sync times and the server's address, no Health data.
-        com.apple.security.application-groups: [group.$(HKR_BUNDLE_ID)]
+        # The app's own group first: it stays the default for the app's items (the server
+        # token), which the widget cannot read. The second is shared with the widget: sync
+        # times and the server's address, no Health data. Team-prefixed Keychain groups need no
+        # registration in the developer portal (an App Group would).
+        keychain-access-groups:
+          - $(AppIdentifierPrefix)$(HKR_BUNDLE_ID)
+          - $(AppIdentifierPrefix)$(HKR_BUNDLE_ID).shared
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: $(HKR_BUNDLE_ID)
@@ -99,6 +104,7 @@ targets:
         SWIFT_ACTIVE_COMPILATION_CONDITIONS: $(inherited) $(HKR_SWIFT_CONDITIONS) HKR_APP
   # Home Screen and Lock Screen widget: last upload, whether the server answers, a Sync button
   # (which runs the sync in the app). It reads no Health data and has no HealthKit entitlement.
+  # Automatic signing registers its App ID (<bundle id>.widget); nothing else to set up.
   HealthRelayWidget:
     type: app-extension
     platform: iOS
@@ -111,7 +117,7 @@ targets:
         CFBundleDisplayName: Health Relay
         CFBundleShortVersionString: $(MARKETING_VERSION)
         CFBundleVersion: $(CURRENT_PROJECT_VERSION)
-        HKRAppGroup: group.$(HKR_BUNDLE_ID)
+        HKRKeychainGroup: $(AppIdentifierPrefix)$(HKR_BUNDLE_ID).shared
         NSExtension:
           NSExtensionPointIdentifier: com.apple.widgetkit-extension
         # The widget checks that the server answers (GET /v1/server, no token): the same
@@ -122,7 +128,8 @@ targets:
     entitlements:
       path: HealthRelayWidget/HealthRelayWidget.entitlements
       properties:
-        com.apple.security.application-groups: [group.$(HKR_BUNDLE_ID)]
+        # Only the shared group: the widget never sees the app's token.
+        keychain-access-groups: [$(AppIdentifierPrefix)$(HKR_BUNDLE_ID).shared]
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: $(HKR_BUNDLE_ID).widget

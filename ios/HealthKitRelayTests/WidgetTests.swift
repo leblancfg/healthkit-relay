@@ -163,9 +163,26 @@ final class WidgetTests: XCTestCase {
         XCTAssertNil(defaults.data(forKey: WidgetStore.snapshotKey))
     }
 
-    func testAppGroupIsDeclared() {
-        // Info.plist names the group the entitlements grant (both generated from project.yml).
-        XCTAssertEqual(WidgetStore.groupID, "group." + (Bundle.main.bundleIdentifier ?? ""))
+    func testSharedGroupIsDeclared() throws {
+        // Info.plist names the group the entitlements grant (both generated from project.yml):
+        // <team prefix><bundle id>.shared, never the app's own group.
+        let group = try XCTUnwrap(WidgetStore.group)
+        XCTAssertTrue(group.hasSuffix((Bundle.main.bundleIdentifier ?? "") + ".shared"), group)
+    }
+
+    func testTheTokenStaysOutOfTheSharedGroup() throws {
+        // The app's items go to its default group, the first in keychain-access-groups: the
+        // app's own. A query limited to the shared group must not find the server settings.
+        let saved = ServerSettings.load()
+        defer { if saved.url.isEmpty { ServerSettings.clear() } else { try? saved.save() } }
+        try ServerSettings(url: "https://h.example", token: "secret-token-widget-test").save()
+        let group = try XCTUnwrap(WidgetStore.group)
+        let query: [String: Any] = [kSecClass as String: kSecClassGenericPassword, kSecAttrAccessGroup as String: group,
+                                    kSecMatchLimit as String: kSecMatchLimitAll, kSecReturnData as String: true]
+        var items: CFTypeRef?
+        let status = SecItemCopyMatching(query as CFDictionary, &items)
+        let found = (items as? [Data] ?? []).map { String(decoding: $0, as: UTF8.self) }
+        XCTAssertFalse(found.contains { $0.contains("secret-token-widget-test") }, "status \(status)")
     }
 
     // MARK: The widget's server check

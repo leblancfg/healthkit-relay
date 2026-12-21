@@ -3,9 +3,8 @@
 <!--
   Privacy manifest of the widget extension. It reads no Health data, collects nothing and
   tracks no one; its only request goes to the user's own server (GET /v1/server, no token).
-  APIs that need a declared reason:
-  - UserDefaults (1C8F.1): the App Group shared with the app only, for the sync times and
-    server address the app writes and the widget's own server check.
+  It keeps what it shows in a Keychain group shared with the app, and uses no API that needs a
+  declared reason.
 -->
 <plist version="1.0">
 <dict>
@@ -16,15 +15,6 @@
 	<key>NSPrivacyCollectedDataTypes</key>
 	<array/>
 	<key>NSPrivacyAccessedAPITypes</key>
-	<array>
-		<dict>
-			<key>NSPrivacyAccessedAPIType</key>
-			<string>NSPrivacyAccessedAPICategoryUserDefaults</string>
-			<key>NSPrivacyAccessedAPITypeReasons</key>
-			<array>
-				<string>1C8F.1</string>
-			</array>
-		</dict>
-	</array>
+	<array/>
 </dict>
 </plist>

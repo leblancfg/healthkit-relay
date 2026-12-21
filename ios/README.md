@@ -101,9 +101,11 @@ gets a message to update it, and nothing changes.
 The widget extension (`HealthRelayWidget/`) reads no Health data and has no HealthKit
 entitlement. It shows:
 
-- the app's last upload and state, which the app writes to the App Group
-  `group.<bundle id>` (`WidgetSnapshot`: times, counts, the server's address; never the token
-  or Health data), asking WidgetKit to reload only when what the widget shows changes;
+- the app's last upload and state, which the app writes to a Keychain group shared with the
+  widget, `<team>.<bundle id>.shared` (`WidgetSnapshot`: times, counts, the server's address;
+  never the token or Health data), asking WidgetKit to reload only when what the widget shows
+  changes. The app's own group stays first in its entitlement, so its items (the token) keep
+  going to a group the widget cannot read;
 - whether the server answers, from the app's last status call or the widget's own check at
   each reload (`GET /v1/server`, no token, no redirect), whichever is newer. The widget
   reloads every 15 to 60 minutes while it is seen (WidgetKit's daily budget), so a server
@@ -123,7 +125,9 @@ times. Batches and heartbeats name it `widget`.
 What a widget cannot do: make iOS wake the app more often (WidgetKit runs only the
 extension), or sync from the extension itself (Health is locked while the phone is, which is
 when Lock Screen widgets mostly reload, and the extension gets seconds and little memory).
-Automatic signing registers the widget's App ID (`<bundle id>.widget`) and the App Group.
+Automatic signing registers the widget's App ID (`<bundle id>.widget`); team-prefixed Keychain
+groups need no registration (an App Group would have to be created in the developer portal,
+which an App Store Connect API key cannot do).
 
 ## Code
 
@@ -148,7 +152,7 @@ Automatic signing registers the widget's App ID (`<bundle id>.widget`) and the A
 | `Pairing.swift` | setup links, pairing, status and erase calls |
 | `ServerAddress.swift` | moving to the server's preferred address once it answers as the same server |
 | `AppDirectory.swift` | the app's data directories, out of backups |
-| `PrivacyInfo.xcprivacy` | privacy manifest: no tracking, no collected data, the reasons for UserDefaults (the app's, and the App Group shared with the widget) and file metadata |
+| `PrivacyInfo.xcprivacy` | privacy manifest: no tracking, no collected data, the reasons for UserDefaults and file metadata |
 | `WidgetBridge.swift` | the widget's snapshot from the app's state, widget reloads, the Sync button's sync |
 | `Shared/WidgetState.swift` | (app and widget) the snapshot, what the widget shows, the widget's server check |
 | `Shared/WidgetViews.swift` | (app and widget) the widget's views, rendered by the unit tests too |

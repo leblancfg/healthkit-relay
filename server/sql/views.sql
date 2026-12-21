@@ -16,7 +16,8 @@
 --
 -- The views hide rows with ANTI JOIN rather than a correlated subquery: DuckDB then hashes
 -- the few tombstones instead of every sample's key, so a scan of the whole archive fits in a
--- few hundred MB.
+-- few hundred MB. Each join's condition is equalities only: an OR in it makes DuckDB compare
+-- every sample with every tombstone (a nested loop join), seconds for a month of heart rate.
 
 -- Tombstones: wire 0 hides the sample the same uploader sent, wire 1 only its v1 copy.
 CREATE OR REPLACE VIEW deleted AS
@@ -26,7 +27,8 @@ SELECT * FROM read_parquet('parquet/deleted/deleted.parquet');
 -- received_at, and json, the sample exactly as the app sent it.
 CREATE OR REPLACE VIEW samples AS
 SELECT s.* FROM read_parquet('parquet/samples/*/*/*.parquet', hive_partitioning = true, union_by_name = true) s
-ANTI JOIN deleted d ON d.uuid = s.uuid AND ((d.wire = 0 AND d.uploader = s.uploader) OR (d.wire = 1 AND s.wire = 1));
+ANTI JOIN (SELECT uuid, uploader FROM deleted WHERE wire = 0) d0 ON d0.uuid = s.uuid AND d0.uploader = s.uploader
+ANTI JOIN (SELECT uuid FROM deleted WHERE wire = 1) d1 ON d1.uuid = s.uuid AND s.wire = 1;
 
 -- Records without a sample UUID (type is the record kind: activity_summary, characteristics,
 -- medication, series and blob chunks...). uuid is the sample a chunk belongs to. A record that

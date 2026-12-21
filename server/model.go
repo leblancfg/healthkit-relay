@@ -31,7 +31,8 @@ type Batch struct {
 	// Logged and counted, not archived.
 	Trigger string `json:"trigger,omitempty"`
 	// AppState (app 0.6.1) is the app's state when the sync started: "active",
-	// "inactive" or "background". Logged only.
+	// "inactive" or "background"; "extension" (app 1.0.0 (16)) when the widget extension sent
+	// the batch itself (trigger "widget"), not the app. Logged only.
 	AppState string `json:"app_state,omitempty"`
 }
 
@@ -40,9 +41,10 @@ type Batch struct {
 // which keeps the metric's label set fixed. App 0.7.0 adds "processing" (the processing task
 // iOS runs while the iPhone charges), "urlsession" (iOS woke the app for uploads that finished
 // after their sync), "backgrounded" (the user left the app) and "continued" (a sync the user
-// started that goes on outside the app, iOS 26).
+// started that goes on outside the app, iOS 26). App 1.0.0 (15) adds "widget" (the widget's
+// Sync button or the Sync Now shortcut, which run the app in the background).
 var Triggers = []string{"foreground", "observer", "refresh", "unlock", "retry",
-	"processing", "urlsession", "backgrounded", "continued", "unknown"}
+	"processing", "urlsession", "backgrounded", "continued", "widget", "unknown"}
 
 func (b *Batch) trigger() string {
 	return knownTrigger(b.Trigger)
@@ -50,7 +52,7 @@ func (b *Batch) trigger() string {
 
 func (b *Batch) appState() string {
 	switch b.AppState {
-	case "active", "inactive", "background":
+	case "active", "inactive", "background", "extension":
 		return b.AppState
 	}
 	return "unknown"

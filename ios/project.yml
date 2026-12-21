@@ -15,13 +15,17 @@ settings:
   base:
     SWIFT_VERSION: "5.0"
     MARKETING_VERSION: "1.0.0"
-    CURRENT_PROJECT_VERSION: "14"
+    CURRENT_PROJECT_VERSION: "16"
 targets:
   HealthKitRelay:
     type: application
     platform: iOS
     sources:
       - path: HealthKitRelay
+      # Shared with the widget extension: what the widget shows, and its Sync button's intent.
+      - path: Shared
+    dependencies:
+      - target: HealthRelayWidget
     # The list of HealthKit types is generated from the SDK of the Xcode doing the build, so a
     # newer Xcode syncs the types it adds with no code change. The generated file is committed,
     # so a machine without python3 still builds (with that file's types).
@@ -53,6 +57,8 @@ targets:
         NSLocalNetworkUsageDescription: Health Relay connects to the server you set up on your local network, for example a computer at home at 192.168.1.10, to send it your Health data.
         # Only HTTPS through the system's URL loading (exempt from export documentation).
         ITSAppUsesNonExemptEncryption: false
+        # The Keychain group shared with the widget (WidgetState.swift), as in the entitlements.
+        HKRKeychainGroup: $(AppIdentifierPrefix)$(HKR_BUNDLE_ID).shared
         # The app reads Health data and does nothing else.
         UIRequiredDeviceCapabilities: [healthkit]
         # Background app refresh (fetch) and the catch-up while charging (processing), fallbacks
@@ -75,6 +81,14 @@ targets:
         com.apple.developer.healthkit: true
         # Builds that read Health Records add: com.apple.developer.healthkit.access: [health-records]
         com.apple.developer.healthkit.background-delivery: true
+        # The app's own group first: it stays the default for the app's items (its copy of the
+        # server token), which the widget cannot read. The second is shared with the widget: sync
+        # times, the server's address, the sync positions and the widget's copy of the token
+        # (readable only while unlocked); no Health data. Team-prefixed Keychain groups need no
+        # registration in the developer portal (an App Group would).
+        keychain-access-groups:
+          - $(AppIdentifierPrefix)$(HKR_BUNDLE_ID)
+          - $(AppIdentifierPrefix)$(HKR_BUNDLE_ID).shared
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: $(HKR_BUNDLE_ID)
@@ -87,6 +101,69 @@ targets:
         SWIFT_OBJC_BRIDGING_HEADER: HealthKitRelay/Support/HealthKitRelay-Bridging-Header.h
         ENABLE_USER_SCRIPT_SANDBOXING: NO
         # HKR_HEALTH_RECORDS (in HKR_SWIFT_CONDITIONS, Config/App.xcconfig) reads Health Records.
+        # HKR_APP: the app's side of the shared sources (Shared/).
+        SWIFT_ACTIVE_COMPILATION_CONDITIONS: $(inherited) $(HKR_SWIFT_CONDITIONS) HKR_APP
+  # Home Screen and Lock Screen widget: last upload, whether the server answers, a Sync button
+  # (which runs the sync in the app). At each timeline reload it also sends what is new in
+  # Health, for a few seconds, while the iPhone is unlocked (Shared/WidgetSync.swift): it reads
+  # Health with the app's authorization (HealthKit entitlement, no sheet of its own) and moves
+  # the app's sync positions, kept in the shared Keychain group. Automatic signing registers
+  # its App ID (<bundle id>.widget) with the HealthKit capability; nothing else to set up.
+  HealthRelayWidget:
+    type: app-extension
+    platform: iOS
+    sources:
+      - path: HealthRelayWidget
+      - path: Shared
+      # What reading, encoding and sending a page takes; the sync engine stays in the app.
+      - path: HealthKitRelay/AnchorStore.swift
+      - path: HealthKitRelay/AppDirectory.swift
+      - path: HealthKitRelay/HealthKitSafe.swift
+      - path: HealthKitRelay/HealthTypes.swift
+      - path: HealthKitRelay/Generated/SDKHealthTypes.swift
+      - path: HealthKitRelay/JSON.swift
+      - path: HealthKitRelay/Log.swift
+      - path: HealthKitRelay/SampleEncoder.swift
+      - path: HealthKitRelay/Settings.swift
+      - path: HealthKitRelay/Units.swift
+      - path: HealthKitRelay/WireFormat.swift
+      - path: HealthKitRelay/Support/Once.swift
+      - path: HealthKitRelay/Support/HKRObjC.m
+    info:
+      path: HealthRelayWidget/Info.plist
+      properties:
+        CFBundleDisplayName: Health Relay
+        CFBundleShortVersionString: $(MARKETING_VERSION)
+        CFBundleVersion: $(CURRENT_PROJECT_VERSION)
+        HKRKeychainGroup: $(AppIdentifierPrefix)$(HKR_BUNDLE_ID).shared
+        NSExtension:
+          NSExtensionPointIdentifier: com.apple.widgetkit-extension
+        # The widget checks that the server answers (GET /v1/server, no token): the same
+        # addresses as the app, local ones included.
+        NSAppTransportSecurity:
+          NSAllowsLocalNetworking: true
+        NSLocalNetworkUsageDescription: The Health Relay widget checks that the server you set up on your local network answers, and sends it new Health data.
+        # The widget never asks for access (an extension cannot show Health's sheet); it reads
+        # what you allowed the app.
+        NSHealthShareUsageDescription: Health Relay reads the Health data you allow and copies it to the server you set up, such as a computer at home, so you keep a copy of your history that you control.
+    entitlements:
+      path: HealthRelayWidget/HealthRelayWidget.entitlements
+      properties:
+        # Reads Health with the app's authorization (no background delivery).
+        com.apple.developer.healthkit: true
+        # Only the shared group: what the widget shows, the sync positions, and a copy of the
+        # server token readable only while the iPhone is unlocked (ServerSettings.shareWithWidget).
+        keychain-access-groups: [$(AppIdentifierPrefix)$(HKR_BUNDLE_ID).shared]
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: $(HKR_BUNDLE_ID).widget
+        DEVELOPMENT_TEAM: $(HKR_TEAM_ID)
+        CODE_SIGN_STYLE: Automatic
+        TARGETED_DEVICE_FAMILY: "1"
+        GENERATE_INFOPLIST_FILE: false
+        SKIP_INSTALL: YES
+        ENABLE_USER_SCRIPT_SANDBOXING: NO
+        SWIFT_OBJC_BRIDGING_HEADER: HealthKitRelay/Support/HealthKitRelay-Bridging-Header.h
         SWIFT_ACTIVE_COMPILATION_CONDITIONS: $(inherited) $(HKR_SWIFT_CONDITIONS)
   HealthKitRelayTests:
     type: bundle.unit-test

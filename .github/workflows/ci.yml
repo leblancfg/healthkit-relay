@@ -147,6 +147,9 @@ jobs:
             CODE_SIGNING_REQUIRED=NO CODE_SIGNING_ALLOWED=NO | tee build/device-build.log | grep -E 'error:|warning:|BUILD (SUCCEEDED|FAILED)' || true
           grep -q 'BUILD SUCCEEDED' build/device-build.log
       - name: Unit tests (simulator)
+        env:
+          # WidgetTests.testWidgetRenders writes the widget's looks here (artifact below).
+          TEST_RUNNER_HKR_WIDGET_PREVIEWS: ${{ runner.temp }}/widget-previews
         run: |
           xcodebuild test -project HealthKitRelay.xcodeproj -scheme HealthKitRelay \
             -destination "id=${{ steps.sim.outputs.udid }}" -derivedDataPath build \
@@ -154,6 +157,14 @@ jobs:
             CODE_SIGN_IDENTITY=- CODE_SIGN_STYLE=Manual DEVELOPMENT_TEAM= PROVISIONING_PROFILE_SPECIFIER= \
             > build/unit-test.log 2>&1 || { tail -80 build/unit-test.log; exit 1; }
           grep -E 'error:|Test Suite .* (passed|failed)|Executed|TEST (SUCCEEDED|FAILED)' build/unit-test.log
+      - name: Upload widget previews
+        if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: widget-previews
+          path: ${{ runner.temp }}/widget-previews
+          if-no-files-found: ignore
+          retention-days: 14
       - name: Upload test results
         if: failure()
         uses: actions/upload-artifact@v7

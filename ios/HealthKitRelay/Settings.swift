@@ -98,12 +98,43 @@ struct ServerSettings: Equatable, Sendable {
         try Keychain.set(try JSONEncoder().encode(s), for: Self.account)
         Keychain.delete(Self.legacy.0)
         Keychain.delete(Self.legacy.1)
+        ServerSettings(url: s.url, token: s.token).shareWithWidget()
     }
 
     static func clear() {
         Keychain.delete(account)
         Keychain.delete(legacy.0)
         Keychain.delete(legacy.1)
+        unshareWithWidget()
+    }
+
+    // MARK: The widget's copy
+
+    /// The widget extension uploads with the same address and token (WidgetSync), so the app
+    /// keeps a copy in the Keychain group it shares with the widget. Only when unlocked, this
+    /// device only: the widget syncs only while the iPhone is unlocked (Health cannot be read
+    /// otherwise), and nothing else in the shared group needs the token. The app's own copy
+    /// above stays readable after the first unlock, for its background syncs.
+    static let sharedAccount = "server"
+
+    /// Writes the widget's copy if it differs; the app calls it again at each start (an
+    /// update from build 15, a write that failed while locked).
+    func shareWithWidget(_ backend: SharedKeychain? = WidgetStore.sharedKeychain) {
+        guard let backend else { return }
+        guard isComplete else { return Self.unshareWithWidget(backend) }
+        guard Self.loadShared(backend) != self,
+              let data = try? JSONEncoder().encode(Stored(url: url, token: token)) else { return }
+        backend.set(data, Self.sharedAccount, accessible: kSecAttrAccessibleWhenUnlockedThisDeviceOnly)
+    }
+
+    static func unshareWithWidget(_ backend: SharedKeychain? = WidgetStore.sharedKeychain) {
+        backend?.set(nil, sharedAccount)
+    }
+
+    /// The widget's copy; nil when there is none, or while the iPhone is locked.
+    static func loadShared(_ backend: SharedKeychain? = WidgetStore.sharedKeychain) -> ServerSettings? {
+        guard let data = backend?.data(sharedAccount), let s = try? JSONDecoder().decode(Stored.self, from: data) else { return nil }
+        return ServerSettings(url: s.url, token: s.token)
     }
 }
 
@@ -122,6 +153,13 @@ extension ServerSettings {
         if !earlierState && !left.url.isEmpty {
             clear()
             Log.info("setup: cleared the server settings an earlier install left in the Keychain")
+        }
+        if !earlierState && dataReadable, let shared = PositionKeychain.app, !shared.names().isEmpty || shared.read(PositionNames.epoch) != nil {
+            // Sync positions live in the Keychain too (build 16+), which outlives the app: a new
+            // install starts from scratch, as it did when they were files.
+            shared.removeAll()
+            unshareWithWidget()
+            Log.info("setup: cleared the sync positions an earlier install left in the Keychain")
         }
         if earlierState || !left.url.isEmpty || dataReadable { defaults.set(true, forKey: installedKey) }
     }

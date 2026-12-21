@@ -10,6 +10,38 @@ server releases and the app are versioned separately.
 
 ## Unreleased
 
+### App 1.0.0 (16)
+
+- The **widget syncs on its own** while the iPhone is unlocked: at each refresh (on the Home
+  Screen, as it comes into view) it sends what is new for a few seconds, for the types the
+  app already syncs that are quantities or categories (steps, heart rate, energy, sleep...).
+  Batches name it `widget` with `app_state` `extension`. When it stops with more to send, it
+  asks to refresh again in 5 minutes. Locked, it only shows the status.
+- Sync positions move from the app's files to the Keychain group shared with the widget, once,
+  at the first start of this build. Both move a position only from where the confirmed upload
+  started (compare-and-set), so neither skips data the server did not confirm; a page both
+  send is kept once by the server.
+- The widget has a copy of the server address and token in that group, readable only while
+  the iPhone is unlocked, on this device only. A new install clears it and the positions.
+
+### App 1.0.0 (15)
+
+- **Widget** for the Home Screen (small, medium) and the Lock Screen: when the last upload
+  reached the server, and whether the server answers. The widget checks the server itself at
+  each reload (`GET /v1/server`, no token), so a server that stops answering (an iPhone VPN
+  turned off) shows red within about an hour even when the app has not run. 12 hours without
+  an upload shows orange.
+- The widget's **Sync** button, and **Sync Health Relay** in Shortcuts, sync without opening
+  the app: the sync runs in the app, after an unlock. Batches and heartbeats name it `widget`
+  (server: counted under `trigger="widget"`; older servers count it as `unknown`).
+- The app shares sync times and the server's address (no token, no Health data) with its
+  widget through a Keychain group on the iPhone; the token stays in the app's own group.
+
+### Server
+
+- Counts the app's new `widget` trigger under its own name.
+- Logs `app_state` `extension` for batches the widget extension sends itself.
+
 ### App 1.0.0 (14), for the App Store
 
 - The server's address follows the server: when a paired server names a preferred https

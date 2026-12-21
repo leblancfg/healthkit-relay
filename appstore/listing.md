@@ -51,6 +51,8 @@ Kept out of `docs/` so the documentation site does not publish them. Review note
 > • Choose what Health Relay may read in Apple Health's permission sheet.
 > • The first sync sends your whole history. After that, Health Relay syncs in the background
 >   several times a day; open the app to sync right away.
+> • Add the Health Relay widget to see when your data last reached your server, and whether
+>   the server answers, right on your Home Screen or Lock Screen. Tap Sync to send new data.
 >
 > WHAT IT COPIES
 > The data types Apple Health lets apps read, the ones you allow: steps, heart rate, heart

@@ -5,7 +5,7 @@ description: What the Health Relay iPhone app reads, where it sends it, and how 
 
 # Privacy policy
 
-*Effective October 25, 2026. Applies to the Health Relay app for iPhone and to the
+*Effective December 20, 2026. Applies to the Health Relay app for iPhone and to the
 healthkit-relay server software.*
 
 Health Relay is published by François Leblanc ("we"). It copies your Apple Health data to a
@@ -47,6 +47,14 @@ your Health data as it is. The App Store version of the app reads no clinical he
   protected by iOS until you first unlock the iPhone, and left out of iCloud and computer
   backups. Each batch is deleted once sent. The server address and the app's token are in the
   iPhone's Keychain, for this device only.
+- **Widget.** If you add the Health Relay widget, the app shares with it, on the iPhone,
+  when it last synced, how many records it sent, your server's address, its sync positions
+  (markers of how far it read in Health, no Health values) and a copy of its token, in a
+  Keychain group only Health Relay and its widget can read. That copy of the token can be
+  read only while the iPhone is unlocked, on this device only. While the iPhone is unlocked,
+  the widget reads new Health data with the access you gave the app (it cannot ask for more)
+  and sends it to your server, like the app; it keeps nothing. It also checks, without the
+  token, whether your server answers.
 - **Diagnostic log.** The app keeps a small log of sync steps and counts on the iPhone (no
   Health values). It leaves the iPhone only if you share it yourself from **Advanced ›
   Share Diagnostic Log**.
@@ -78,8 +86,8 @@ Your server keeps your data for as long as you keep it there. You control it com
 - **Stop syncing:** **Advanced › Disconnect** in the app, or turn off Health Relay's access
   in the Health settings above.
 - **Remove the app:** deleting the app removes its pending batches, sync positions and log
-  from your iPhone. iOS keeps the app's Keychain items (server address and token); a new
-  install of Health Relay clears them on its first start. To make that token useless right
+  from your iPhone. iOS keeps the app's Keychain items (server address, token, the widget's
+  copy and sync positions); a new install of Health Relay clears them on its first start. To make that token useless right
   away, revoke this iPhone on your server's setup page.
 
 The app works without an account: you set it up with your own server's setup code, and

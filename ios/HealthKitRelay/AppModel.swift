@@ -11,7 +11,11 @@ final class AppModel: ObservableObject {
     @Published private(set) var device = PairedDevice.load()
     /// The server's answer to GET /v1/status; nil until it answered once (or if too old).
     @Published private(set) var server: ServerStatus?
-    @Published private(set) var reachable: Bool?
+    @Published private(set) var reachable: Bool? {
+        didSet { reachableChecked = reachable == nil ? nil : .now }
+    }
+    /// When `reachable` was last set (for the widget, which weighs it against its own check).
+    @Published private(set) var reachableChecked: Date?
     /// The server no longer accepts this iPhone's token.
     @Published private(set) var revoked = false
     /// Host being set up from a link, while that runs.

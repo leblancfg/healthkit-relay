@@ -10,6 +10,10 @@ server releases and the app are versioned separately.
 
 ## Unreleased
 
+### App 1.0.0 (18)
+
+- The widget has a solid background that follows Light and Dark Mode, like the system's own widgets, instead of a translucent grey.
+
 ### App 1.0.0 (17)
 
 - The widget shows your **recovery score** when the server computes it: today's score

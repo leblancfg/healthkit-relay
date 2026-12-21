@@ -37,12 +37,12 @@ struct StatusView: View {
         }
     }
 
-    /// "12 min ago", counted live by the system between reloads.
+    /// "12 min ago", counted live by the system between reloads; before an upload, what to do.
     @ViewBuilder private var lastUpload: some View {
         if let last = entry.status.lastSuccess {
-            Text(last, style: .relative) + Text(" ago")
+            Ago(date: last)
         } else {
-            Text("Never")
+            Text(entry.status.detail)
         }
     }
 
@@ -143,7 +143,7 @@ struct StatusView: View {
                         .font(.title3)
                         .widgetAccentable()
                     if let last = entry.status.lastSuccess {
-                        Text(last, style: .offset)
+                        Ago(date: last, short: true)
                             .font(.system(size: 9))
                             .multilineTextAlignment(.center)
                             .lineLimit(1)
@@ -157,10 +157,29 @@ struct StatusView: View {
         .accessibilityLabel("\(entry.status.title). Sync now")
     }
 
-    private var inline: some View {
+    @ViewBuilder private var inline: some View {
         if let last = entry.status.lastSuccess, entry.status.level == .ok {
-            return Text("Health Relay ") + Text(last, style: .relative)
+            HStack(spacing: 4) {
+                Text("Health Relay")
+                Ago(date: last)
+            }
+        } else {
+            Text("Health Relay: \(entry.status.title)")
         }
-        return Text("Health Relay: \(entry.status.title)")
+    }
+}
+
+/// Time since `date`, counted live by the system: "12 min ago", in minutes (iOS 18+; before,
+/// the system's relative style, which counts seconds too). `short`: one unit, for small spaces.
+struct Ago: View {
+    var date: Date
+    var short = false
+
+    var body: some View {
+        if #available(iOS 18.0, *) {
+            Text(.currentDate, format: .reference(to: date, allowedFields: [.day, .hour, .minute], maxFieldCount: short ? 1 : 2))
+        } else {
+            Text(date, style: .relative)
+        }
     }
 }

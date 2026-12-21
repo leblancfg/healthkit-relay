@@ -26,6 +26,8 @@ type Server struct {
 	ID           string    // the server ID (server.json, identity.go); "" in tests
 	Demo         *Demo     // nil: not a demo server (demo.go)
 
+	recoveryCache recoveryCache // GET /v1/recovery (recovery.go)
+
 	netInfo *netInfo // nil: the real interfaces and tailscale CLI
 
 	sessions sessions
@@ -104,6 +106,7 @@ func (s *Server) routes() []route {
 			route{"GET /v1/types/{type}", s.queryType},
 			route{"GET /v1/types/{type}/samples", s.querySamples},
 			route{"GET /v1/types/{type}/aggregates", s.queryAggregates},
+			route{"GET /v1/recovery", s.recovery},
 		)
 	}
 	return rs

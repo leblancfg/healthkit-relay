@@ -10,7 +10,8 @@
   "tags": [
     { "name": "catalog", "description": "The types of data, and which ones have data." },
     { "name": "data", "description": "Samples and aggregates of one type." },
-    { "name": "tokens", "description": "Read tokens and paired devices (admin token only)." }
+    { "name": "tokens", "description": "Read tokens and paired devices (admin token only)." },
+    { "name": "recovery", "description": "A daily recovery score from heart rate variability, sleeping heart rate and sleep." }
   ],
   "security": [ { "bearerAuth": [] } ],
   "paths": {
@@ -211,6 +212,29 @@
         }
       }
     },
+    "/v1/recovery": {
+      "get": {
+        "tags": [ "recovery" ],
+        "operationId": "getRecovery",
+        "summary": "Daily recovery score for the last few days",
+        "description": "One score per day, 0 to 100, from the night that ends that morning: heart rate variability, the sleeping heart rate floor and hours asleep, each against your own last 60 days (sleep against 7 hours). 50 is a typical night for you, and 10 points are half a standard deviation. Zones: green from 40, amber 20 to 39, red below 20. A raised wrist temperature or respiratory rate caps the zone at amber and shows in `flags`. A day has no score (`score` null, `missing` says why) when the night lacks data, or during the first two weeks while the baseline builds up. Days are in the time zone `tz`, oldest first; the last one is today. Results are cached for 5 minutes.\n\nAny valid token may call it, a paired iPhone's too: it returns a few numbers per day, not samples. The method and the research behind it: docs/recovery.md.",
+        "x-required-scope": "any",
+        "parameters": [ { "$ref": "#/components/parameters/TZ" },
+          { "name": "days", "in": "query", "description": "How many days, today included.", "schema": { "type": "integer", "minimum": 1, "maximum": 14, "default": 5 }, "example": 5 } ],
+        "responses": {
+          "200": { "description": "The days, oldest first.", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Recovery" },
+            "example": { "tz": "America/Toronto", "updated": "2026-12-21T07:42:10-05:00", "method": "v1: 0.4 HRV + 0.4 sleeping HR + 0.2 sleep vs 60-day baselines", "zones": { "green": 40, "amber": 20 },
+              "days": [
+                { "date": "2026-12-20", "score": 34, "zone": "amber", "components": { "hrv": { "value": 41.2, "unit": "ms", "baseline": 52.0, "z": -0.9 }, "hr": { "value": 52.0, "unit": "bpm", "baseline": 49.5, "z": -0.6, "source": "sleep" }, "sleep": { "value": 6.4, "unit": "h", "baseline": 7, "z": -0.6 } } },
+                { "date": "2026-12-21", "score": 61, "zone": "green", "components": { "hrv": { "value": 58.3, "unit": "ms", "baseline": 52.1, "z": 0.5 }, "hr": { "value": 48.0, "unit": "bpm", "baseline": 49.4, "z": 0.4, "source": "sleep" }, "sleep": { "value": 7.5, "unit": "h", "baseline": 7, "z": 0.5 } } }
+              ] } } } },
+          "400": { "$ref": "#/components/responses/BadRequest" },
+          "401": { "$ref": "#/components/responses/Unauthorized" },
+          "503": { "$ref": "#/components/responses/Busy" },
+          "504": { "$ref": "#/components/responses/Timeout" }
+        }
+      }
+    },
     "/openapi.json": {
       "get": {
         "tags": [ "catalog" ],
@@ -361,6 +385,37 @@
           "created_at": { "type": "string", "format": "date-time" },
           "last_seen_at": { "type": "string", "format": "date-time", "description": "Last use, to the nearest ten minutes." },
           "scope": { "$ref": "#/components/schemas/Scope" }
+        }
+      },
+      "Recovery": {
+        "type": "object", "required": [ "tz", "updated", "method", "zones", "days" ],
+        "properties": {
+          "tz": { "type": "string" },
+          "updated": { "type": "string", "format": "date-time" },
+          "method": { "type": "string", "description": "The version of the method, for display." },
+          "zones": { "type": "object", "description": "The lowest score of each zone; below amber is red.", "properties": { "green": { "type": "integer" }, "amber": { "type": "integer" } } },
+          "days": { "type": "array", "items": { "$ref": "#/components/schemas/RecoveryDay" } }
+        }
+      },
+      "RecoveryDay": {
+        "type": "object", "required": [ "date", "score", "components" ],
+        "properties": {
+          "date": { "type": "string", "format": "date" },
+          "score": { "type": [ "integer", "null" ], "minimum": 0, "maximum": 100 },
+          "zone": { "type": "string", "enum": [ "green", "amber", "red" ] },
+          "flags": { "type": "array", "items": { "type": "string", "enum": [ "temperature", "respiratory_rate" ] } },
+          "components": { "type": "object", "properties": { "hrv": { "$ref": "#/components/schemas/RecoveryComponent" }, "hr": { "$ref": "#/components/schemas/RecoveryComponent" }, "sleep": { "$ref": "#/components/schemas/RecoveryComponent" } } },
+          "missing": { "type": "array", "items": { "type": "string", "enum": [ "hrv", "hr", "sleep", "baseline" ] }, "description": "What the night lacked: no reading, or under 14 days of baseline yet." }
+        }
+      },
+      "RecoveryComponent": {
+        "type": "object", "required": [ "value", "unit", "z" ],
+        "properties": {
+          "value": { "type": "number", "description": "Last night's value: HRV in ms (geometric mean of SDNN), heart rate in bpm, sleep in hours." },
+          "unit": { "type": "string", "enum": [ "ms", "bpm", "h" ] },
+          "baseline": { "type": "number", "description": "The 60-day mean (geometric for HRV), or the 7 h sleep target." },
+          "z": { "type": "number", "description": "Standard deviations from the baseline, signed so that + is better for recovery (a lower heart rate is +)." },
+          "source": { "type": "string", "enum": [ "sleep", "resting" ], "description": "hr only: the sleeping heart rate floor, or the day's resting heart rate when there was none." }
         }
       }
     }

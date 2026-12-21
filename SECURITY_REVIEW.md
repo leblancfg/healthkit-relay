@@ -157,7 +157,9 @@ reaches a path. The rewrite must keep that property.
 - Admin token (the server token at the review): its SHA-256 compared with
   `subtle.ConstantTimeCompare`; admin endpoints (`/v1/pairing-codes`, `/v1/devices`,
   `DELETE /v1/devices/{id}`, `POST /v1/tokens`) require it; device tokens get only uploads
-  and `/v1/status`.
+  and `/v1/status`, and since build 17 `GET /v1/recovery` (a score, zone and three derived
+  numbers per day for at most 14 days: what the widget shows, no samples; the SQL is built
+  from server-checked values only, a validated time zone and dates).
 - Setup page: needs the admin token (session cookie: 256-bit ID, HttpOnly, SameSite=Strict,
   1 h, `Secure` behind HTTPS) or a valid code; strict CSP with a per-response script nonce;
   `html/template` everywhere. gosec G203 on `template.URL`/`template.HTML` is a false
@@ -171,7 +173,9 @@ reaches a path. The rewrite must keep that property.
   background sync; not synced or restored to another device), sync positions included (in
   the group shared with the widget since build 16); the widget's copy of the token uses
   `kSecAttrAccessibleWhenUnlockedThisDeviceOnly` (the widget syncs only while unlocked); logs
-  use `completeUntilFirstUserAuthentication`; no health data is kept on the phone; default
+  use `completeUntilFirstUserAuthentication`; no raw health data is kept on the phone (the
+  widget caches the last `GET /v1/recovery` answer, a few derived numbers per day, in its own
+  UserDefaults: not the shared group, protected until first unlock); default
   certificate validation (no custom trust handling); ATS relaxed for local networking only.
 - Other gosec findings: G304 (paths from flags, by design), G204 (`tailscale` from PATH with
   fixed arguments), G104 (unchecked errors on response writes and cleanup).

@@ -3,7 +3,8 @@ import Foundation
 
 /// The widget's Sync button. A LiveActivityIntent runs in the app's process, which iOS launches
 /// in the background without opening the app (an ordinary AppIntent would run in the widget
-/// extension, which has neither HealthKit nor the app's sync positions and upload session).
+/// extension, which only has seconds for a small sync, WidgetSync; the app runs its full sync
+/// with its background upload session).
 /// Widget buttons work only once the iPhone is unlocked, so Health can be read when it runs.
 /// Compiled into both targets: the widget needs the type for its Button; only the app (built
 /// with HKR_APP) syncs.

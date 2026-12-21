@@ -168,8 +168,10 @@ reaches a path. The rewrite must keep that property.
 - Logs (server and app): no tokens, no health values. The app's log file is shareable from
   Advanced and contains types, counts, hosts and device IDs.
 - iOS: Keychain items use `kSecAttrAccessibleAfterFirstUnlockThisDeviceOnly` (needed for
-  background sync; not synced or restored to another device); anchors and logs use
-  `completeUntilFirstUserAuthentication`; no health data is kept on the phone; default
+  background sync; not synced or restored to another device), sync positions included (in
+  the group shared with the widget since build 16); the widget's copy of the token uses
+  `kSecAttrAccessibleWhenUnlockedThisDeviceOnly` (the widget syncs only while unlocked); logs
+  use `completeUntilFirstUserAuthentication`; no health data is kept on the phone; default
   certificate validation (no custom trust handling); ATS relaxed for local networking only.
 - Other gosec findings: G304 (paths from flags, by design), G204 (`tailscale` from PATH with
   fixed arguments), G104 (unchecked errors on response writes and cleanup).

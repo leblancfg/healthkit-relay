@@ -243,6 +243,11 @@ heartbeat: device eae02a2e, app 0.6.4 (11), trigger refresh, background, protect
   its own name; older servers count the new ones as `unknown`.
 - `protected data unavailable` and `outcome locked`: the iPhone was locked; the sync waits
   for a wake after an unlock.
+- Batches logged with `trigger widget, app extension` were sent by the widget itself (app
+  1.0.0 (16)), as it refreshed on an unlocked iPhone; `trigger widget` with another app state
+  is the Sync button or the shortcut. None from the widget: it is not on the Home Screen,
+  the iPhone was locked when it refreshed (no try then), or the app has not synced yet (the
+  widget only continues types the app started). The widget sends no heartbeat.
 - `plugged in` or `on battery`, then `low power mode` and `background app refresh denied`
   when they apply (app 0.6.4 and server 0.6.4): what iOS weighs before it wakes the app.
   Wakes that come only while `plugged in` mean iOS is holding the app's background work for

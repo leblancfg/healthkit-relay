@@ -86,7 +86,9 @@ exception guard (`HealthKitSafe.swift`), so such a type is skipped and logged, n
    Mode and force-quitting the app hold them back. **Sync Now** (or pulling down) syncs at once.
 4. **Widget** (optional): add **Health Relay** to the Home Screen (small or medium) or the
    Lock Screen. It shows when the last upload reached the server and whether the server
-   answers, and its **Sync** button syncs without opening the app.
+   answers, and its **Sync** button syncs without opening the app. Each time it refreshes
+   while the iPhone is unlocked (on the Home Screen, as it comes into view), it also sends
+   what is new itself, for a few seconds.
 
 The main screen shows only how syncing goes. **Advanced** (the gear) has the server and
 this iPhone's pairing, which data types are read, the types shared item by item and a
@@ -98,14 +100,13 @@ gets a message to update it, and nothing changes.
 
 ### Widget
 
-The widget extension (`HealthRelayWidget/`) reads no Health data and has no HealthKit
-entitlement. It shows:
+The widget extension (`HealthRelayWidget/`) shows:
 
 - the app's last upload and state, which the app writes to a Keychain group shared with the
   widget, `<team>.<bundle id>.shared` (`WidgetSnapshot`: times, counts, the server's address;
-  never the token or Health data), asking WidgetKit to reload only when what the widget shows
-  changes. The app's own group stays first in its entitlement, so its items (the token) keep
-  going to a group the widget cannot read;
+  no Health data), asking WidgetKit to reload only when what the widget shows changes. The
+  app's own group stays first in its entitlement, so its own items (its copy of the token)
+  keep going to a group the widget cannot read;
 - whether the server answers, from the app's last status call or the widget's own check at
   each reload (`GET /v1/server`, no token, no redirect), whichever is newer. The widget
   reloads every 15 to 60 minutes while it is seen (WidgetKit's daily budget), so a server
@@ -114,20 +115,50 @@ entitlement. It shows:
 - 12 hours without an upload in orange (a night locked is normal, Health is unreadable
   then).
 
+**Sync from the widget** (`Shared/WidgetSync.swift`, build 16). A Home Screen widget is on
+screen only while the iPhone is unlocked, and WidgetKit may reload a widget as it becomes
+visible, so each timeline reload is a chance to read Health. The extension has the HealthKit
+entitlement and reads with the app's authorization (an extension cannot show Health's sheet;
+`handleAuthorizationForExtension` grants "both the app and its extensions"). At each reload it:
+
+- skips at once when the iPhone is locked (the token copy is unreadable then, and HealthKit
+  answers `errorDatabaseInaccessible`), when not set up, or before the app's first sync;
+- reads only types the app already synced (they have a position) and only quantity and
+  category samples, the frequent ones first (steps, heart rate, energy, distance, sleep...),
+  the others in turn across reloads; workouts, routes, ECGs, documents, characteristics and
+  first backfills stay with the app;
+- reads pages of 100, starts no page after about 5 seconds or 1,500 items, drops a page over
+  2 MB (the app sends it), and sends each page once (6 s timeout, no redirect) as trigger
+  `widget`, `app_state` `extension`;
+- runs once at a time, at most once a minute across the widget's instances, and asks for the
+  next reload in 5 minutes when it stopped with work left (30 minutes otherwise; both are
+  wishes within WidgetKit's budget).
+
+The sync positions moved from Application Support files to the shared Keychain group
+(`AnchorStore`, `PositionKeychain`: after first unlock, this device only), where both
+processes reach them; the app moves its files there once at launch, epoch included. A
+position moves only by compare-and-set: from the position the confirmed page started at,
+in one `SecItemUpdate` that matches a digest of that value, and only while the connection and
+the set of positions are the ones the run started with. Every stored position was reached
+from a stored position by a page the server confirmed, so whichever process wins, no
+position moves past data the server did not confirm; the loser's page was a duplicate,
+which the server drops by sample UUID. The widget uploads with a copy of the address and
+token in the shared group, readable only when unlocked (`WhenUnlockedThisDeviceOnly`); the app
+writes it when it saves settings and at each start, and removes it on Disconnect. A new
+install clears positions and that copy, which outlive the app in the Keychain.
+
 **Sync** runs `SyncNowIntent`, a `LiveActivityIntent`: iOS runs it in the app's process,
-launched in the background without opening the app, with the app's own sync, sync positions
-and upload session (an ordinary intent would run in the extension). Widget buttons work only
-after an unlock, so Health is readable. The intent waits up to 25 seconds for the sync, which
-then goes on in the background time iOS gives; batches still under way go on in the system.
-The same action is in Shortcuts ("Sync Health Relay"), where an automation can run it at set
-times. Batches and heartbeats name it `widget`.
+launched in the background without opening the app, with the app's own full sync and upload
+session. Widget buttons work only after an unlock, so Health is readable. The intent waits up
+to 25 seconds for the sync, which then goes on in the background time iOS gives; batches
+still under way go on in the system. The same action is in Shortcuts ("Sync Health Relay"),
+where an automation can run it at set times. Batches and heartbeats name it `widget`.
 
 What a widget cannot do: make iOS wake the app more often (WidgetKit runs only the
-extension), or sync from the extension itself (Health is locked while the phone is, which is
-when Lock Screen widgets mostly reload, and the extension gets seconds and little memory).
-Automatic signing registers the widget's App ID (`<bundle id>.widget`); team-prefixed Keychain
-groups need no registration (an App Group would have to be created in the developer portal,
-which an App Store Connect API key cannot do).
+extension), or sync while the iPhone is locked, which is when Lock Screen widgets mostly
+reload. Automatic signing registers the widget's App ID (`<bundle id>.widget`) with the
+HealthKit capability; team-prefixed Keychain groups need no registration (an App Group would
+have to be created in the developer portal, which an App Store Connect API key cannot do).
 
 ## Code
 
@@ -146,8 +177,8 @@ which an App Store Connect API key cannot do).
 | `BackgroundUploads.swift` | each batch written to a file; the background URLSession that finishes uploads after the app is suspended and moves their anchors once the server confirms; network status while the app runs |
 | `Uploader.swift` | batched POST with retry and exponential backoff; heartbeats |
 | `WireFormat.swift` | batches (wire format v2), source and device fields |
-| `AnchorStore.swift` | persisted query anchors |
-| `Settings.swift` | server URL and token in the Keychain |
+| `AnchorStore.swift` | (app and widget) sync positions in the shared Keychain group, compare-and-set, the move from files |
+| `Settings.swift` | server URL and token in the Keychain; the widget's copy |
 | `AppModel.swift` | setup from a link, the Health request, syncing on open, erasing and starting over |
 | `Pairing.swift` | setup links, pairing, status and erase calls |
 | `ServerAddress.swift` | moving to the server's preferred address once it answers as the same server |
@@ -157,7 +188,8 @@ which an App Store Connect API key cannot do).
 | `Shared/WidgetState.swift` | (app and widget) the snapshot, what the widget shows, the widget's server check |
 | `Shared/WidgetViews.swift` | (app and widget) the widget's views, rendered by the unit tests too |
 | `Shared/SyncNowIntent.swift` | (app and widget) the Sync button and shortcut, run in the app's process |
-| `HealthRelayWidget/` | the widget extension: timeline provider (server check at each reload), privacy manifest |
+| `Shared/WidgetSync.swift` | (app and widget) the widget's bounded sync: budget, pages from HealthKit, one-try upload |
+| `HealthRelayWidget/` | the widget extension: timeline provider (sync and server check at each reload), privacy manifest |
 | `ContentView.swift` | the main screen (status), first-run welcome, manual setup |
 | `AdvancedView.swift` | server, data types, item-by-item types, maintenance |
 | `HealthKitRelayUITests/` | the setup flow end to end on a simulator (`Scripts/ui-test`) |

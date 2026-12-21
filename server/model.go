@@ -31,7 +31,8 @@ type Batch struct {
 	// Logged and counted, not archived.
 	Trigger string `json:"trigger,omitempty"`
 	// AppState (app 0.6.1) is the app's state when the sync started: "active",
-	// "inactive" or "background". Logged only.
+	// "inactive" or "background"; "extension" (app 1.0.0 (16)) when the widget extension sent
+	// the batch itself (trigger "widget"), not the app. Logged only.
 	AppState string `json:"app_state,omitempty"`
 }
 
@@ -51,7 +52,7 @@ func (b *Batch) trigger() string {
 
 func (b *Batch) appState() string {
 	switch b.AppState {
-	case "active", "inactive", "background":
+	case "active", "inactive", "background", "extension":
 		return b.AppState
 	}
 	return "unknown"

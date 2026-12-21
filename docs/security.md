@@ -29,7 +29,8 @@ your iPhone to your server, and only there. Words such as *server address*, *adm
   as it is.
 - **Keep its token on this iPhone.** Its token and the server address are in the iPhone's
   Keychain, for this device only: iCloud Keychain and backups restored to another phone leave
-  them out.
+  them out. The widget's copy, in a Keychain group only the app and its widget share, can be
+  read only while the iPhone is unlocked.
 - **Wait for the unlock.** While the phone is locked, iOS keeps HealthKit data encrypted; the
   app syncs after the next unlock.
 - **Hand an upload to iOS.** Each batch is written to a file in the app's own storage

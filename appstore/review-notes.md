@@ -42,8 +42,11 @@ PERMISSIONS AND WHY
 - HealthKit background delivery: new Health data wakes the app so it can sync.
 - Background modes: "fetch" (background app refresh) and "processing" (a catch-up sync while
   charging) run the same sync to the user's server.
-- Widget: shows when the app last synced and whether the user's server answers; reads no
-  Health data. A shared Keychain group gives it sync times and the server address.
+- Widget: shows when the app last synced and whether the user's server answers. While the
+  iPhone is unlocked, each widget refresh also reads new Health data with the app's
+  authorization (the widget never asks for it) and sends it to the user's server, like the
+  app, for a few seconds. A shared Keychain group gives it sync times, the server address,
+  the sync positions and the token (readable only while unlocked).
 - Local network (NSLocalNetworkUsageDescription): only when the user's server is on their
   home network, e.g. http://192.168.1.10:8080. NSAllowsLocalNetworking lets plain HTTP reach
   such servers; the app itself accepts http:// only for private addresses and .local or

@@ -206,8 +206,10 @@ app again.
 
 The **Health Relay widget** (Home Screen or Lock Screen) shows when the last upload reached
 your server and turns red when the server stops answering, for example when the iPhone's VPN
-is off; its **Sync** button syncs without opening the app. A widget does not make iOS run
-background syncs more often.
+is off; its **Sync** button syncs without opening the app. On the Home Screen it also sends
+what is new each time it refreshes while the iPhone is unlocked (a few seconds of steps,
+heart rate, sleep and other everyday types), so looking at your phone during the day keeps
+the server current. It does not make iOS run the app's own background syncs more often.
 </details>
 
 <details>

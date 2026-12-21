@@ -307,7 +307,7 @@ extension WidgetSync {
 
         func send(_ items: [WireItem], timeout: TimeInterval) async throws {
             guard let url = settings.endpoint else { throw Failure.upload("not set up") }
-            let batch = WireBatch(device: device, items: items, trigger: "widget", appState: "background")
+            let batch = WireBatch(device: device, items: items, trigger: "widget", appState: "extension")
             var request = URLRequest(url: url, timeoutInterval: timeout)
             request.httpMethod = "POST"
             request.setValue("application/json", forHTTPHeaderField: "Content-Type")

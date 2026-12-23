@@ -15,7 +15,7 @@
           pname = "healthkit-relay";
           inherit version;
           src = ./server;
-          vendorHash = "sha256-87dDXdH2uL2W5QCr6LhILzKfQP+8CQ+T6DLYBay38pw="; # update when go.sum changes
+          vendorHash = "sha256-fvo1ms4N+P1C80Vl3JCn90v7MreJm2oRaFMccqoNy58="; # update when go.sum changes
           env.CGO_ENABLED = 0; # pure Go SQLite (modernc.org/sqlite): a static binary
           checkFlags = [ "-short" ]; # skip the memory test, which writes a few hundred MB
           nativeCheckInputs = [ pkgs.duckdb ]; # the query API tests run real queries

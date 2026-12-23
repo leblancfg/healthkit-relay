@@ -3,7 +3,7 @@ module github.com/leblancfg/healthkit-relay/server
 go 1.26.0
 
 require (
-	github.com/klauspost/compress v1.20.5
+	github.com/klauspost/compress v1.21.0
 	github.com/parquet-go/parquet-go v0.32.1
 	modernc.org/sqlite v1.63.0
 )

@@ -1,12 +1,13 @@
 import Foundation
 import SwiftUI
 
-// The recovery score the widget shows: GET <server>/v1/recovery, computed by the server from
+// The recovery score the app and the widget show: GET <server>/v1/recovery, computed by the server from
 // last night's heart rate variability, sleeping heart rate and sleep, each against the
-// person's own last 60 days (docs/recovery.md). The widget asks at each reload while the
+// person's own last 60 days, and updated through the day (docs/recovery.md). The widget asks at each reload while the
 // iPhone is unlocked (the token is readable only then), and keeps the last answer in its own
 // container, not the shared Keychain group, so it still shows it offline or locked. A server
-// without the endpoint answers 404: the widget then shows the sync status alone.
+// without the endpoint answers 404: the widget then shows the sync status alone, and the app
+// no recovery card. The app keeps its own copy of the answer the same way.
 
 /// The body of GET /v1/recovery.
 struct RecoverySummary: Codable, Equatable, Sendable {
@@ -29,15 +30,22 @@ struct RecoverySummary: Codable, Equatable, Sendable {
         var flags: [String]?
         var components: [String: Component]?
         var missing: [String]?
+        /// Today only, oldest first: the score as updated through the day. `score` stays the morning's.
+        var updates: [Update]?
+
+        /// The score and zone now: the last update's, or the morning's.
+        var currentScore: Int? { updates?.last?.score ?? score }
+        var currentZone: RecoveryZone? { updates?.last.map(\.zone) ?? zone }
 
         init(date: String, score: Int?, zone: RecoveryZone?, flags: [String]? = nil,
-             components: [String: Component]? = nil, missing: [String]? = nil) {
+             components: [String: Component]? = nil, missing: [String]? = nil, updates: [Update]? = nil) {
             self.date = date
             self.score = score
             self.zone = zone
             self.flags = flags
             self.components = components
             self.missing = missing
+            self.updates = updates
         }
 
         init(from decoder: Decoder) throws {
@@ -49,7 +57,17 @@ struct RecoverySummary: Codable, Equatable, Sendable {
             flags = try c.decodeIfPresent([String].self, forKey: .flags)
             components = try c.decodeIfPresent([String: Component].self, forKey: .components)
             missing = try c.decodeIfPresent([String].self, forKey: .missing)
+            // An update this version cannot read leaves the morning's score.
+            updates = try? c.decodeIfPresent([Update].self, forKey: .updates)
         }
+    }
+
+    struct Update: Codable, Equatable, Sendable {
+        var at: String
+        var score: Int
+        var zone: RecoveryZone
+        /// Added to the morning's score, or taken from it.
+        var points: Int
     }
 
     struct Component: Codable, Equatable, Sendable {
@@ -58,6 +76,8 @@ struct RecoverySummary: Codable, Equatable, Sendable {
         var baseline: Double?
         /// Standard deviations from the baseline; + is better for recovery.
         var z: Double
+        /// What it adds to the score, or takes from it; servers before day updates do not say.
+        var points: Int?
         var source: String?
     }
 
@@ -166,10 +186,10 @@ struct Sparkline: Equatable {
         let n = days.count
         let w = max(0, size.width - 2 * inset), h = max(0, size.height - 2 * inset)
         let points: [Point?] = days.enumerated().map { i, d in
-            guard let s = d.score else { return nil }
+            guard let s = d.currentScore else { return nil }
             let x = inset + (n > 1 ? w * Double(i) / Double(n - 1) : w / 2)
             let y = inset + h * (1 - Double(min(100, max(0, s))) / 100)
-            return Point(x: x, y: y, zone: d.zone)
+            return Point(x: x, y: y, zone: d.currentZone)
         }
         var segments: [(Int, Int)] = []
         for i in 0..<max(0, n - 1) where points[i] != nil && points[i + 1] != nil {

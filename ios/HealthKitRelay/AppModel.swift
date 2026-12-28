@@ -27,6 +27,11 @@ final class AppModel: ObservableObject {
     /// The server is deleting this iPhone's data (Erase Server Data and Start Over).
     @Published private(set) var erasing = false
 
+    /// The recovery score, if the server computes it (GET /v1/recovery).
+    @Published private(set) var recovery: RecoverySummary?
+    /// Changes when the score is dropped: an answer asked for before that is not shown.
+    private var recoveryEpoch = 0
+
     var isConfigured: Bool { settings.isComplete }
 
     /// Changes at every connect, disconnect and erase. An operation that awaited saves or
@@ -205,7 +210,10 @@ final class AppModel: ObservableObject {
             device = paired?.device
             PairedDevice.save(paired?.device)
             server = paired?.server
-            if !sameServer { KnownServer.forget() }
+            if !sameServer {
+                KnownServer.forget()
+                dropRecovery()
+            }
             if let status = paired?.server { KnownServer.note(status.handoff, at: new) }
             reachable = true
             revoked = false
@@ -299,6 +307,7 @@ final class AppModel: ObservableObject {
         BackgroundUploads.shared.cancelAll()
         PairedDevice.save(nil)
         KnownServer.forget()
+        dropRecovery()
         settings = ServerSettings.load()
         device = nil
         server = nil
@@ -349,6 +358,7 @@ final class AppModel: ObservableObject {
         await upgradeServerToken()
         await refreshHealthAccess()
         await refreshServer()
+        await refreshRecovery()
         // What a locked launch could not read from HealthKit is read now, and a sync owed
         // (skipped while locked, or failed) runs, whenever the last one was.
         let owed = await SyncEngine.shared.pending != nil
@@ -404,6 +414,7 @@ final class AppModel: ObservableObject {
         UIApplication.shared.isIdleTimerDisabled = false
         if SyncStatus.shared.lastError == UploadError.unauthorized.errorDescription { revoked = true }
         await refreshServer()
+        await refreshRecovery()
     }
 
     /// Has the server permanently delete everything this iPhone uploaded, then sends all
@@ -432,11 +443,32 @@ final class AppModel: ObservableObject {
             throw error
         }
         erasing = false
+        dropRecovery()
         // Disconnected meanwhile: nothing is sent again.
         guard lifecycle == accepted, isConfigured else { return }
         Log.info("erase: sync positions reset, sending all history")
         await refreshServer()
         if let thenSync { await thenSync() } else { await sync(userInitiated: true) }
+    }
+
+    /// Shows the last score at once, then asks the server if that is due (RecoveryCache).
+    func refreshRecovery() async {
+        guard isConfigured, !revoked, !erasing else { return }
+        let asked = settings, epoch = recoveryEpoch
+        recovery = RecoveryCache.load()?.shown(server: asked.url, now: .now)
+        let cache = await RecoveryFetch.refreshIfDue(server: asked.url, token: asked.token)
+        guard settings == asked, recoveryEpoch == epoch, !erasing else {
+            // Left or erased while the answer was on its way: it is not kept either.
+            RecoveryCache.clear()
+            return
+        }
+        recovery = cache?.shown(server: asked.url, now: .now)
+    }
+
+    private func dropRecovery() {
+        recoveryEpoch += 1
+        recovery = nil
+        RecoveryCache.clear()
     }
 
     func refreshServer() async {

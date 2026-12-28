@@ -7,8 +7,9 @@ description: >-
 # Recovery score
 
 The server computes a daily **recovery score** from the night that ends that morning, and the
-iPhone widget shows it: today's score in its zone colour, the last 5 days as a sparkline, and
-the three inputs against your usual. Programs can read it at `GET /v1/recovery`.
+iPhone app and widget show it. The app shows the score and how many points each input adds
+or takes away; the widget shows the last 5 days as a sparkline and the inputs against your
+usual. During the day the score is [updated](#during-the-day) up to three times. Programs can read it at `GET /v1/recovery`.
 
 It is a transparent, first version: every number below is the whole method. It is not a
 medical device and says nothing about illness. It tells you how last night compares with
@@ -37,6 +38,10 @@ Each z-score needs 14 values in its 60 days and is clipped to ±3.
 worthwhile change" of the sports-science literature. 0.75 is the standard deviation of C
 when the HRV and heart rate deviations correlate at about 0.4, as they do in practice.
 
+Each input's **points** are its share of `20 × C / 0.75`: 50 and the points make the score.
+They are rounded so that the whole numbers add up; past 0 or 100 the score stops and the
+points go on.
+
 | Zone | Score | Meaning |
 |---|---|---|
 | **Green** (Good) | 40 and up | within your normal range or better (no more than half a standard deviation below usual) |
@@ -50,6 +55,32 @@ thermometer. They are rare, specific signs that are better shown than averaged i
 **Missing data.** A night without the Watch has no score (a gap in the sparkline) unless HRV
 and the resting heart rate are both there. The first score comes after about two weeks of
 data, once the baselines have 14 values.
+
+## During the day
+
+Heart rate is measured every few minutes all day, and HRV a few times. At 12:00, 16:00 and
+20:00 the server compares the readings since you woke with **the same time of day** on your
+previous 60 days, because both follow the clock:
+
+| Input | Measure |
+|---|---|
+| **Heart rate** | 10th percentile over the last 4 h, from 30 minutes after waking (12 samples or more, the last within an hour of the update): z-score, inverted |
+| **HRV** | mean of ln(SDNN) over the readings since waking (2 or more): z-score |
+
+    D     = the mean of the two z-scores, or heart rate's alone
+    score = morning score + 5 × D, so 15 points at most
+
+- It starts from the morning score each time; updates do not add up over the day.
+- The low end of heart rate is what rest looks like. An hour of exercise hardly moves it; a
+  heart rate that stays up all afternoon (heat, alcohol, stress, a long hard day, the start of
+  a cold) does.
+- Without enough recent heart rate there is no update, and the last score stands.
+
+**The adjustment is small because the evidence is.** In several years of one person's data,
+heart rate in the last 4 hours said a little about the next night's sleeping heart rate that
+the morning score did not: next to nothing at 12:00, and more by the evening, when it raised
+the explained variance from 4% to 10%. It said nothing useful about the next night's HRV. So
+it can move the score by less than one zone, and the morning score remains in the API.
 
 ## Why this design
 
@@ -92,7 +123,7 @@ widget shows five of them.
   (Mindfulness) app, taken the same way every day, is a much better one.
 - The score does not know your training load, and has no way to tell a hard training block
   from a cold.
-- The score updates when the server has last night's data: the app or widget sends it after
+- The score updates when the server has the data: the app or widget sends it after
   you unlock your iPhone, and the server's archive takes it in within an hour.
 
 ## References

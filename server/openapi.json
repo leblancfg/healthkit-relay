@@ -217,7 +217,7 @@
         "tags": [ "recovery" ],
         "operationId": "getRecovery",
         "summary": "Daily recovery score for the last few days",
-        "description": "One score per day, 0 to 100, from the night that ends that morning: heart rate variability, the sleeping heart rate floor and hours asleep, each against your own last 60 days (sleep against 7 hours). 50 is a typical night for you, and 10 points are half a standard deviation. Zones: green from 40, amber 20 to 39, red below 20. A raised wrist temperature or respiratory rate caps the zone at amber and shows in `flags`. A day has no score (`score` null, `missing` says why) when the night lacks data, or during the first two weeks while the baseline builds up. Days are in the time zone `tz`, oldest first; the last one is today. Results are cached for 5 minutes.\n\nAny valid token may call it, a paired iPhone's too: it returns a few numbers per day, not samples. The method and the research behind it: docs/recovery.md.",
+        "description": "One score per day, 0 to 100, from the night that ends that morning: heart rate variability, the sleeping heart rate floor and hours asleep, each against your own last 60 days (sleep against 7 hours). 50 is a typical night for you, and 10 points are half a standard deviation. Zones: green from 40, amber 20 to 39, red below 20. A raised wrist temperature or respiratory rate caps the zone at amber and shows in `flags`. A day has no score (`score` null, `missing` says why) when the night lacks data, or during the first two weeks while the baseline builds up. Through the day, `updates` on today's entry holds the score as of 12:00, 16:00 and 20:00: heart rate and HRV since waking, against the same time of day on the last 60 days, move the morning score by at most 15 points. `score` stays the morning's; the last update is the score now. There is no update when too few readings are in. Days are in the time zone `tz`, oldest first; the last one is today. Results are cached for 5 minutes.\n\nAny valid token may call it, a paired iPhone's too: it returns a few numbers per day, not samples. The method and the research behind it: docs/recovery.md.",
         "x-required-scope": "any",
         "parameters": [ { "$ref": "#/components/parameters/TZ" },
           { "name": "days", "in": "query", "description": "How many days, today included.", "schema": { "type": "integer", "minimum": 1, "maximum": 14, "default": 5 }, "example": 5 } ],
@@ -405,17 +405,29 @@
           "zone": { "type": "string", "enum": [ "green", "amber", "red" ] },
           "flags": { "type": "array", "items": { "type": "string", "enum": [ "temperature", "respiratory_rate" ] } },
           "components": { "type": "object", "properties": { "hrv": { "$ref": "#/components/schemas/RecoveryComponent" }, "hr": { "$ref": "#/components/schemas/RecoveryComponent" }, "sleep": { "$ref": "#/components/schemas/RecoveryComponent" } } },
-          "missing": { "type": "array", "items": { "type": "string", "enum": [ "hrv", "hr", "sleep", "baseline" ] }, "description": "What the night lacked: no reading, or under 14 days of baseline yet." }
+          "missing": { "type": "array", "items": { "type": "string", "enum": [ "hrv", "hr", "sleep", "baseline" ] }, "description": "What the night lacked: no reading, or under 14 days of baseline yet." },
+          "updates": { "type": "array", "items": { "$ref": "#/components/schemas/RecoveryUpdate" }, "description": "Today only, oldest first: the score as updated through the day. The last one is the score now." }
+        }
+      },
+      "RecoveryUpdate": {
+        "type": "object", "required": [ "at", "score", "zone", "points", "components" ],
+        "properties": {
+          "at": { "type": "string", "format": "date-time", "description": "12:00, 16:00 or 20:00 in `tz`." },
+          "score": { "type": "integer", "minimum": 0, "maximum": 100 },
+          "zone": { "type": "string", "enum": [ "green", "amber", "red" ] },
+          "points": { "type": "integer", "minimum": -15, "maximum": 15, "description": "Added to the morning score, or taken from it." },
+          "components": { "type": "object", "properties": { "hr": { "$ref": "#/components/schemas/RecoveryComponent" }, "hrv": { "$ref": "#/components/schemas/RecoveryComponent" } } }
         }
       },
       "RecoveryComponent": {
         "type": "object", "required": [ "value", "unit", "z" ],
         "properties": {
-          "value": { "type": "number", "description": "Last night's value: HRV in ms (geometric mean of SDNN), heart rate in bpm, sleep in hours." },
+          "value": { "type": "number", "description": "HRV in ms (geometric mean of SDNN), heart rate in bpm (10th percentile), sleep in hours." },
           "unit": { "type": "string", "enum": [ "ms", "bpm", "h" ] },
           "baseline": { "type": "number", "description": "The 60-day mean (geometric for HRV), or the 7 h sleep target." },
           "z": { "type": "number", "description": "Standard deviations from the baseline, signed so that + is better for recovery (a lower heart rate is +)." },
-          "source": { "type": "string", "enum": [ "sleep", "resting" ], "description": "hr only: the sleeping heart rate floor, or the day's resting heart rate when there was none." }
+          "points": { "type": "integer", "description": "What it adds to the score, or takes from it. 50 and the points of a day's components make its score, before the limits of 0 and 100. Absent without a score." },
+          "source": { "type": "string", "enum": [ "sleep", "resting", "day" ], "description": "hr: `sleep` is the sleeping heart rate floor, `resting` the day's resting heart rate when there was none. In an update: `day`." }
         }
       }
     }

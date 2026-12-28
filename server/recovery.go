@@ -33,6 +33,8 @@ import (
 // Zones: green 40 and up, amber 20 to 39, red below 20. A wrist temperature 0.5 °C over
 // its 60-day median, or a respiratory rate 2.5 SD over its mean, caps the zone at amber.
 //
+// Through the day, today's score is updated at 12:00, 16:00 and 20:00 (recovery_day.go).
+//
 // The route exists only with the query API (-query-duckdb). Any valid token may call it, a
 // paired device's too: it returns a few derived numbers per day, not samples.
 
@@ -49,6 +51,8 @@ const (
 	// compositeSD is the standard deviation of the weighted composite when the HRV and heart
 	// rate deviations correlate at about 0.4, as they do in practice (0.71 to 0.78).
 	compositeSD = 0.75
+	// pointsPerSD: one standard deviation of the composite, in points.
+	pointsPerSD = 20
 
 	sleepTargetHours = 7.0
 	sleepScaleHours  = 1.0
@@ -92,6 +96,7 @@ type RecoveryComponent struct {
 	Unit     string   `json:"unit"`
 	Baseline *float64 `json:"baseline,omitempty"` // the 60-day mean (geometric for HRV), or the sleep target
 	Z        float64  `json:"z"`                  // + is better for recovery, whatever the unit's direction
+	Points   *int     `json:"points,omitempty"`   // what it adds to the score, or takes from it (unset without a score)
 	Source   string   `json:"source,omitempty"`   // hr: "sleep" or "resting"
 }
 
@@ -103,6 +108,7 @@ type RecoveryDay struct {
 	Flags      []string                      `json:"flags,omitempty"` // "temperature", "respiratory_rate"
 	Components map[string]*RecoveryComponent `json:"components"`
 	Missing    []string                      `json:"missing,omitempty"` // "sleep", "hrv", "hr", "baseline"
+	Updates    []RecoveryUpdate              `json:"updates,omitempty"` // today only, oldest first; the last one is the score now
 }
 
 // RecoveryResponse is the body of GET /v1/recovery.
@@ -119,26 +125,42 @@ type RecoveryZones struct {
 	Amber int `json:"amber"`
 }
 
-const recoveryMethod = "v1: 0.4 HRV + 0.4 sleeping HR + 0.2 sleep vs 60-day baselines"
+const recoveryMethod = "v1: 0.4 HRV + 0.4 sleeping HR + 0.2 sleep vs 60-day baselines; day updates up to 15 points"
 
 // --- the query
 
-// recoverySQL returns one row per night from first to last (wake dates in loc), with what
-// the score needs. Every value in it is the server's own: dates and a checked zone name.
-func recoverySQL(loc *time.Location, first, last time.Time) string {
-	tz := sqlString(loc.String())
-	// Samples from 2 days before the first night (its sleep starts the evening before, and
-	// HRV looks 24 h back) to the day after the last.
-	lo := time.Date(first.Year(), first.Month(), first.Day(), 0, 0, 0, 0, loc).Add(-48 * time.Hour)
-	hi := time.Date(last.Year(), last.Month(), last.Day(), 0, 0, 0, 0, loc).Add(48 * time.Hour)
-	f := func(typ string) string {
-		return fmt.Sprintf("type = %s AND month BETWEEN %s AND %s AND start >= %s AND start < %s",
-			sqlString(typ), sqlString(lo.UTC().Format("2006-01")), sqlString(hi.UTC().Format("2006-01")), sqlTime(lo), sqlTime(hi))
+// recoveryQuery is what the recovery queries share: the zone and the span of samples read.
+type recoveryQuery struct {
+	tz     string
+	lo, hi time.Time
+}
+
+func newRecoveryQuery(loc *time.Location, first, last time.Time) recoveryQuery {
+	return recoveryQuery{
+		tz: sqlString(loc.String()),
+		// Samples from 2 days before the first night (its sleep starts the evening before, and
+		// HRV looks 24 h back) to the day after the last.
+		lo: time.Date(first.Year(), first.Month(), first.Day(), 0, 0, 0, 0, loc).Add(-48 * time.Hour),
+		hi: time.Date(last.Year(), last.Month(), last.Day(), 0, 0, 0, 0, loc).Add(48 * time.Hour),
 	}
-	local := func(col string) string { return fmt.Sprintf("timezone(%s, %s)", tz, col) }
-	night := func(col string) string { return fmt.Sprintf("CAST(%s + INTERVAL 6 HOUR AS DATE)", local(col)) }
-	from, to := sqlString(first.Format("2006-01-02")), sqlString(last.Format("2006-01-02"))
-	return fmt.Sprintf(`WITH seg AS (
+}
+
+// samples is the WHERE clause for one type in the span.
+func (q recoveryQuery) samples(typ string) string {
+	return fmt.Sprintf("type = %s AND month BETWEEN %s AND %s AND start >= %s AND start < %s",
+		sqlString(typ), sqlString(q.lo.UTC().Format("2006-01")), sqlString(q.hi.UTC().Format("2006-01")), sqlTime(q.lo), sqlTime(q.hi))
+}
+
+func (q recoveryQuery) local(col string) string { return fmt.Sprintf("timezone(%s, %s)", q.tz, col) }
+
+func (q recoveryQuery) night(col string) string {
+	return fmt.Sprintf("CAST(%s + INTERVAL 6 HOUR AS DATE)", q.local(col))
+}
+
+// nights is the chain of CTEs that ends in nights(night, sleep_h, ws, we): each night's hours
+// asleep, when sleep started and when it ended, in local time.
+func (q recoveryQuery) nights() string {
+	return fmt.Sprintf(`seg AS (
   SELECT %[1]s AS s, %[2]s AS e, %[3]s AS night,
          CASE WHEN source_bundle LIKE 'com.apple.health.%%' THEN 0 ELSE 1 END AS prio
   FROM samples WHERE %[4]s AND value IN (1, 3, 4, 5) AND hour(%[1]s + INTERVAL 6 HOUR) < 18
@@ -148,31 +170,40 @@ seg2 AS (SELECT seg.* FROM seg JOIN best USING (night, prio)),
 ord AS (SELECT *, max(e) OVER (PARTITION BY night ORDER BY s ROWS BETWEEN UNBOUNDED PRECEDING AND 1 PRECEDING) AS prev_e FROM seg2),
 isl AS (SELECT *, sum(CASE WHEN prev_e IS NULL OR s > prev_e THEN 1 ELSE 0 END) OVER (PARTITION BY night ORDER BY s) AS g FROM ord),
 merged AS (SELECT night, min(s) AS s, max(e) AS e FROM isl GROUP BY night, g),
-nights AS (SELECT night, sum(epoch(e) - epoch(s)) / 3600.0 AS sleep_h, min(s) AS ws, max(e) AS we FROM merged GROUP BY night),
-hrv AS (SELECT %[5]s AS t, value AS v FROM samples WHERE %[6]s AND value > 0),
+nights AS (SELECT night, sum(epoch(e) - epoch(s)) / 3600.0 AS sleep_h, min(s) AS ws, max(e) AS we FROM merged GROUP BY night)`,
+		q.local("start"), q.local(`"end"`), q.night("start"), q.samples(typeSleep))
+}
+
+// recoverySQL returns one row per night from first to last (wake dates in loc), with what
+// the score needs. Every value in it is the server's own: dates and a checked zone name.
+func recoverySQL(loc *time.Location, first, last time.Time) string {
+	q := newRecoveryQuery(loc, first, last)
+	f, local, night := q.samples, q.local, q.night
+	from, to := sqlString(first.Format("2006-01-02")), sqlString(last.Format("2006-01-02"))
+	return fmt.Sprintf(`WITH %[1]s,
+hrv AS (SELECT %[2]s AS t, value AS v FROM samples WHERE %[3]s AND value > 0),
 hrv_n AS (
   SELECT n.night, count(*) AS hrv_n, avg(ln(h.v)) AS hrv_ln
   FROM nights n JOIN hrv h ON h.t > n.we - INTERVAL 24 HOUR AND h.t <= n.we GROUP BY n.night
 ),
-hr AS (SELECT %[5]s AS t, value AS v FROM samples WHERE %[7]s AND source_bundle LIKE 'com.apple.health.%%'),
+hr AS (SELECT %[2]s AS t, value AS v FROM samples WHERE %[4]s AND source_bundle LIKE 'com.apple.health.%%'),
 hr_n AS (
   SELECT n.night, count(*) AS hr_n, quantile_cont(h.v, 0.1) AS hr_p10
   FROM nights n JOIN hr h ON h.t >= n.ws AND h.t <= n.we GROUP BY n.night
 ),
-rhr AS (SELECT CAST(%[5]s AS DATE) AS night, avg(value) AS rhr FROM samples WHERE %[8]s AND source_bundle LIKE 'com.apple.health.%%' GROUP BY 1),
-temp AS (SELECT %[9]s AS night, avg(value) AS wrist_c FROM samples WHERE %[10]s GROUP BY 1),
+rhr AS (SELECT CAST(%[2]s AS DATE) AS night, avg(value) AS rhr FROM samples WHERE %[5]s AND source_bundle LIKE 'com.apple.health.%%' GROUP BY 1),
+temp AS (SELECT %[6]s AS night, avg(value) AS wrist_c FROM samples WHERE %[7]s GROUP BY 1),
 rr AS (
   SELECT n.night, avg(r.value) AS resp
-  FROM nights n JOIN (SELECT %[5]s AS t, value FROM samples WHERE %[11]s) r ON r.t BETWEEN n.ws AND n.we GROUP BY n.night
+  FROM nights n JOIN (SELECT %[2]s AS t, value FROM samples WHERE %[8]s) r ON r.t BETWEEN n.ws AND n.we GROUP BY n.night
 ),
-days AS (SELECT CAST(d AS DATE) AS night FROM range(DATE %[12]s, DATE %[13]s + INTERVAL 1 DAY, INTERVAL 1 DAY) t(d))
+days AS (SELECT CAST(d AS DATE) AS night FROM range(DATE %[9]s, DATE %[10]s + INTERVAL 1 DAY, INTERVAL 1 DAY) t(d))
 SELECT strftime(days.night, '%%Y-%%m-%%d') AS night, nights.sleep_h, coalesce(hrv_n.hrv_n, 0) AS hrv_n, hrv_n.hrv_ln,
        coalesce(hr_n.hr_n, 0) AS hr_n, hr_n.hr_p10, rhr.rhr, temp.wrist_c, rr.resp
 FROM days LEFT JOIN nights USING (night) LEFT JOIN hrv_n USING (night) LEFT JOIN hr_n USING (night)
 LEFT JOIN rhr USING (night) LEFT JOIN temp USING (night) LEFT JOIN rr USING (night)
 ORDER BY 1`,
-		local("start"), local(`"end"`), night("start"), f(typeSleep),
-		local("start"), f(typeHRV), f(typeHR), f(typeRHR), night("start"), f(typeWristT), f(typeRespRate),
+		q.nights(), local("start"), f(typeHRV), f(typeHR), f(typeRHR), night("start"), f(typeWristT), f(typeRespRate),
 		from, to)
 }
 
@@ -239,6 +270,41 @@ func recoveryZone(score int) string {
 	}
 }
 
+// zoneWithFlags is the zone of a score on a day with these flags: any flag caps it at amber.
+func zoneWithFlags(score int, flags []string) string {
+	zone := recoveryZone(score)
+	if len(flags) > 0 && zone == "green" {
+		return "amber"
+	}
+	return zone
+}
+
+// wholePoints rounds the inputs' shares of a score to whole points that add up to the rounded
+// total, so that 50 plus the points shown is the score shown (largest remainder).
+func wholePoints(exact []float64) []int {
+	out := make([]int, len(exact))
+	var sum float64
+	left := 0
+	for i, x := range exact {
+		sum += x
+		out[i] = int(math.Floor(x))
+		left -= out[i]
+	}
+	// Rounded with the 50, as the score is.
+	left += int(math.Round(50+sum)) - 50
+	order := make([]int, len(exact))
+	for i := range order {
+		order[i] = i
+	}
+	sort.SliceStable(order, func(a, b int) bool {
+		return exact[order[a]]-math.Floor(exact[order[a]]) > exact[order[b]]-math.Floor(exact[order[b]])
+	})
+	for _, i := range order[:max(0, min(left, len(order)))] {
+		out[i]++
+	}
+	return out
+}
+
 // ComputeRecovery scores the last `days` of nights (consecutive days, oldest first; the
 // ones before are the baseline).
 func ComputeRecovery(nights []NightInputs, days int) []RecoveryDay {
@@ -262,6 +328,7 @@ func ComputeRecovery(nights []NightInputs, days int) []RecoveryDay {
 		x := nights[i]
 		day := RecoveryDay{Date: x.Night, Components: map[string]*RecoveryComponent{}}
 		type part struct {
+			c    *RecoveryComponent
 			z, w float64
 		}
 		var parts []part
@@ -272,7 +339,7 @@ func ComputeRecovery(nights []NightInputs, days int) []RecoveryDay {
 				z := clip((*hrv[i]-b.mean)/b.sd, -zClip, zClip)
 				day.Components["hrv"] = &RecoveryComponent{Value: round1(math.Exp(*hrv[i])), Unit: "ms",
 					Baseline: ptr(round1(math.Exp(b.mean))), Z: round2(z)}
-				parts = append(parts, part{z, weightHRV})
+				parts = append(parts, part{day.Components["hrv"], z, weightHRV})
 			} else {
 				noBaseline = true
 			}
@@ -286,7 +353,7 @@ func ComputeRecovery(nights []NightInputs, days int) []RecoveryDay {
 				z := clip(-(*hrf[i]-b.mean)/b.sd, -zClip, zClip)
 				day.Components["hr"] = &RecoveryComponent{Value: round1(*hrf[i]), Unit: "bpm", Baseline: ptr(round1(b.mean)),
 					Z: round2(z), Source: "sleep"}
-				parts = append(parts, part{z, weightHR})
+				parts = append(parts, part{day.Components["hr"], z, weightHR})
 				hrDone = true
 			} else {
 				noBaseline = true
@@ -297,7 +364,7 @@ func ComputeRecovery(nights []NightInputs, days int) []RecoveryDay {
 				z := clip(-(*rhr[i]-b.mean)/b.sd, -zClip, zClip)
 				day.Components["hr"] = &RecoveryComponent{Value: round1(*rhr[i]), Unit: "bpm", Baseline: ptr(round1(b.mean)),
 					Z: round2(z), Source: "resting"}
-				parts = append(parts, part{z, weightHR})
+				parts = append(parts, part{day.Components["hr"], z, weightHR})
 				hrDone = true
 			} else {
 				noBaseline = true
@@ -310,7 +377,7 @@ func ComputeRecovery(nights []NightInputs, days int) []RecoveryDay {
 		if x.SleepH != nil && *x.SleepH >= minSleepHours {
 			z := clip((*x.SleepH-sleepTargetHours)/sleepScaleHours, -zClip, 1)
 			day.Components["sleep"] = &RecoveryComponent{Value: round2(*x.SleepH), Unit: "h", Baseline: ptr(sleepTargetHours), Z: round2(z)}
-			parts = append(parts, part{z, weightSleep})
+			parts = append(parts, part{day.Components["sleep"], z, weightSleep})
 		} else {
 			day.Missing = append(day.Missing, "sleep")
 		}
@@ -327,9 +394,16 @@ func ComputeRecovery(nights []NightInputs, days int) []RecoveryDay {
 				w += p.w
 			}
 			c /= w
-			s := int(math.Round(clip(50+20*c/compositeSD, 0, 100)))
+			exact := make([]float64, len(parts))
+			for i, p := range parts {
+				exact[i] = pointsPerSD * p.z * p.w / w / compositeSD
+			}
+			points := wholePoints(exact)
+			for i, p := range parts {
+				p.c.Points = &points[i]
+			}
+			s := int(math.Round(clip(50+pointsPerSD*c/compositeSD, 0, 100)))
 			day.Score = &s
-			day.Zone = recoveryZone(s)
 			if temp[i] != nil {
 				if m, ok := medianBefore(temp, i); ok && *temp[i]-m >= flagTempDelta {
 					day.Flags = append(day.Flags, "temperature")
@@ -340,9 +414,7 @@ func ComputeRecovery(nights []NightInputs, days int) []RecoveryDay {
 					day.Flags = append(day.Flags, "respiratory_rate")
 				}
 			}
-			if len(day.Flags) > 0 && day.Zone == "green" {
-				day.Zone = "amber"
-			}
+			day.Zone = zoneWithFlags(s, day.Flags)
 		}
 		out = append(out, day)
 	}
@@ -427,6 +499,23 @@ func (s *Server) computeRecovery(ctx context.Context, loc *time.Location, now ti
 	if err != nil {
 		return RecoveryResponse{}, err
 	}
-	return RecoveryResponse{TZ: loc.String(), Updated: now.In(loc).Format(time.RFC3339), Method: recoveryMethod,
-		Zones: RecoveryZones{Green: zoneGreenFrom, Amber: zoneAmberFrom}, Days: ComputeRecovery(nights, days)}, nil
+	scored := ComputeRecovery(nights, days)
+	if n := len(scored); n > 0 && scored[n-1].Score != nil && today.Hour() >= recoveryCheckpoints[0] {
+		var windows []DayInputs
+		// Only what today's updates need: the baseline and today.
+		err := s.Query.db.Query(ctx, recoveryDaySQL(loc, last.AddDate(0, 0, -recoveryBaselineDays), last), func(row json.RawMessage) error {
+			var x DayInputs
+			if err := json.Unmarshal(row, &x); err != nil {
+				return err
+			}
+			windows = append(windows, x)
+			return nil
+		})
+		if err != nil {
+			return RecoveryResponse{}, err
+		}
+		scored[n-1].Updates = ComputeUpdates(scored[n-1], windows, today)
+	}
+	return RecoveryResponse{TZ: loc.String(), Updated: today.Format(time.RFC3339), Method: recoveryMethod,
+		Zones: RecoveryZones{Green: zoneGreenFrom, Amber: zoneAmberFrom}, Days: scored}, nil
 }

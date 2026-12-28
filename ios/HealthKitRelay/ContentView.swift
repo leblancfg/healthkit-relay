@@ -104,6 +104,9 @@ struct HomeView: View {
                 TimelineView(.periodic(from: .now, by: 30)) { _ in hero(look) }
                     .padding(.top, 28)
                     .padding(.bottom, 10)
+                if let recovery = model.recovery, !model.revoked, !model.needsHealthAccess, model.connecting == nil {
+                    RecoveryCard(recovery: recovery)
+                }
                 stats
                 serverCard
                 if let limit = status.historyLimit {
@@ -402,5 +405,6 @@ struct ManualSetupView: View {
 enum Links {
     static let setup = URL(string: "https://leblancfg.com/healthkit-relay/quickstart/")!
     static let privacy = URL(string: "https://leblancfg.com/healthkit-relay/privacy/")!
+    static let recovery = URL(string: "https://leblancfg.com/healthkit-relay/recovery/")!
     static let support = URL(string: "https://leblancfg.com/healthkit-relay/support/")!
 }

@@ -10,6 +10,20 @@ server releases and the app are versioned separately.
 
 ## Unreleased
 
+### App 1.0.0 (19)
+
+- The app shows the **recovery score** when the server computes it: the score now, and a bar
+  per input for the points it adds or takes away. The info button explains the method.
+- The widget shows the score as updated through the day.
+
+### Server: recovery score through the day
+
+- `GET /v1/recovery`: today's entry has `updates`, the score as of 12:00, 16:00 and 20:00.
+  Heart rate and HRV since waking, against the same time of day on the last 60 days, move the
+  morning score by at most 15 points. `score` stays the morning's, so older apps show what
+  they did. See [During the day](recovery.md#during-the-day).
+- Each component has `points`, what it adds to the score or takes from it.
+
 ### App 1.0.0 (18)
 
 - The widget has a solid background that follows Light and Dark Mode, like the system's own widgets, instead of a translucent grey.

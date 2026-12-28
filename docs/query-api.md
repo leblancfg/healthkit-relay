@@ -185,7 +185,7 @@ Each token has a scope, the list of what it may do.
 | Read token | `read` | yes | no (`403`) | no (`401`) |
 | A paired device's token | `upload` | no (`403`) | yes, its own data | no (`401`) |
 
-Every token may also read `/v1/recovery`, the daily recovery score the iPhone widget shows:
+Every token may also read `/v1/recovery`, the recovery score the iPhone app and widget show:
 a few derived numbers per day, not samples.
 
 A paired device from a version before scopes has no `scope` in `devices.json` and counts as
@@ -241,7 +241,7 @@ All `GET`, with `Authorization: Bearer <token>`.
 | `/v1/types/{type}` | one type |
 | `/v1/types/{type}/samples` | its samples in `[start, end)`, page by page (`limit`, `cursor`, `order`, `raw`) |
 | `/v1/types/{type}/aggregates` | per day or hour (`interval`), in a time zone (`tz`) |
-| `/v1/recovery` | the daily [recovery score](recovery.md) of the last `days` days (default 5, at most 14) in a time zone (`tz`): score, zone, flags, and HRV, sleeping heart rate and sleep against their baseline |
+| `/v1/recovery` | the daily [recovery score](recovery.md) of the last `days` days (default 5, at most 14) in a time zone (`tz`): score, zone, flags, and HRV, sleeping heart rate and sleep against their baseline, with the points each adds; for today, the updates at 12:00, 16:00 and 20:00 |
 
 `{type}` is a HealthKit identifier such as `HKQuantityTypeIdentifierStepCount`. In the
 OpenAPI document it is a string that starts with `HK` (the pattern

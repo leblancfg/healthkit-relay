@@ -85,14 +85,13 @@ struct RecoveryCard: View {
                 GridRow {
                     Text(input.title)
                         .foregroundStyle(input.isStart ? .secondary : .primary)
-                        .gridCellColumns(input.isStart ? 2 : 1)
+                        .fixedSize()
                         .accessibilityLabel(input.accessibility)
-                    if !input.isStart {
-                        Text(input.value)
-                            .foregroundStyle(.secondary)
-                            .gridColumnAlignment(.trailing)
-                            .accessibilityHidden(true)
-                    }
+                    Text(input.value)
+                        .foregroundStyle(.secondary)
+                        .fixedSize()
+                        .gridColumnAlignment(.trailing)
+                        .accessibilityHidden(true)
                     if let points = input.points {
                         PointsBar(points: input.isStart ? 0 : points)
                         figure(input, points)
@@ -112,7 +111,7 @@ struct RecoveryCard: View {
             ForEach(RecoveryInput.list(day, timeZone: recovery.tz)) { input in
                 VStack(alignment: .leading, spacing: 0) {
                     HStack(alignment: .firstTextBaseline) {
-                        Text(input.title)
+                        Text(input.title).foregroundStyle(input.isStart ? .secondary : .primary)
                         Spacer(minLength: 8)
                         if let points = input.points { figure(input, points) }
                     }

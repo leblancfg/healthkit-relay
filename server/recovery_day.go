@@ -9,19 +9,22 @@ import (
 
 // Today's recovery score, updated through the day.
 //
-// The morning score covers the night. At 12:00, 16:00 and 20:00 local time the readings since
-// waking adjust it, each compared with the same time of day on the previous 60 days (heart
-// rate and HRV both follow the clock, so an afternoon is only like other afternoons):
+// The morning score covers the night. At 12:00, 16:00 and 20:00 local time the day's readings
+// adjust it, each compared with the same time of day on the previous 60 days (heart rate and
+// HRV both follow the clock, so an afternoon is only like other afternoons):
 //
-//	hr  = 10th percentile of heart rate over the last 4 h, from 30 min after waking (12
-//	      samples or more, the last one within an hour of the update)
+//	hr  = 10th percentile of heart rate over the last 4 h, from 30 min after waking, one
+//	      median per 5 minutes (12 of them or more, the last sample within an hour of the
+//	      update)
 //	hrv = mean of ln(SDNN) over the readings since waking (2 or more)
 //
 // D is the mean of the two z-scores (heart rate inverted), or heart rate's alone; without
 // heart rate there is no update. The adjustment is 5 D points, so 15 at most: less than one
-// zone. It starts from the morning score each time and does not add up over the day. The low
-// end of heart rate is what rest looks like, so an hour of exercise hardly moves it, but a
-// heart rate that stays up for the afternoon does.
+// zone. It starts from the morning score each time and does not add up over the day.
+//
+// The low end of heart rate is what rest looks like. The Watch samples every few minutes at
+// rest and every few seconds in a workout, so without the 5-minute medians one workout would
+// outnumber the rest of the afternoon.
 
 // recoveryCheckpoints are the local hours at which today's score is updated.
 var recoveryCheckpoints = []int{12, 16, 20}
@@ -31,6 +34,7 @@ const (
 	dayWindow        = 4 * time.Hour
 	dayAfterWaking   = 30 * time.Minute
 	dayLatestWithin  = time.Hour
+	dayHRBucket      = 5 * time.Minute
 	minDayHR         = 12
 	minDayHRVReading = 2
 )
@@ -39,7 +43,7 @@ const (
 type DayInputs struct {
 	Day   string   `json:"day"` // YYYY-MM-DD
 	Hour  int      `json:"hour"`
-	HRN   int      `json:"hr_n"`
+	HRN   int      `json:"hr_n"` // 5-minute medians
 	HRP10 *float64 `json:"hr_p10"`
 	HRVN  int      `json:"hrv_n"`
 	HRVLn *float64 `json:"hrv_ln"`
@@ -66,10 +70,14 @@ cp AS (
 ),
 hr AS (SELECT %[5]s AS t, value AS v FROM samples WHERE %[6]s AND source_bundle LIKE 'com.apple.health.%%'),
 hrv AS (SELECT %[5]s AS t, value AS v FROM samples WHERE %[7]s AND value > 0),
-hr_c AS (
-  SELECT cp.day, cp.hour, count(*) AS hr_n, quantile_cont(hr.v, 0.1) AS hr_p10
+hr_b AS (
+  SELECT cp.day, cp.hour, cp.t1, median(hr.v) AS v, max(hr.t) AS t
   FROM cp JOIN hr ON hr.t >= greatest(cp.we + INTERVAL %[8]d MINUTE, cp.t1 - INTERVAL %[9]d MINUTE) AND hr.t < cp.t1
-  GROUP BY cp.day, cp.hour, cp.t1 HAVING max(hr.t) >= cp.t1 - INTERVAL %[10]d MINUTE
+  GROUP BY cp.day, cp.hour, cp.t1, time_bucket(INTERVAL %[11]d MINUTE, hr.t)
+),
+hr_c AS (
+  SELECT day, hour, count(*) AS hr_n, quantile_cont(v, 0.1) AS hr_p10
+  FROM hr_b GROUP BY day, hour, t1 HAVING max(t) >= t1 - INTERVAL %[10]d MINUTE
 ),
 hrv_c AS (
   SELECT cp.day, cp.hour, count(*) AS hrv_n, avg(ln(hrv.v)) AS hrv_ln
@@ -80,7 +88,8 @@ FROM cp LEFT JOIN hr_c USING (day, hour) LEFT JOIN hrv_c USING (day, hour)
 ORDER BY 1, 2`,
 		q.nights(), hours, sqlString(first.Format("2006-01-02")), sqlString(last.Format("2006-01-02")),
 		q.local("start"), q.samples(typeHR), q.samples(typeHRV),
-		int(dayAfterWaking.Minutes()), int(dayWindow.Minutes()), int(dayLatestWithin.Minutes()))
+		int(dayAfterWaking.Minutes()), int(dayWindow.Minutes()), int(dayLatestWithin.Minutes()),
+		int(dayHRBucket.Minutes()))
 }
 
 // ComputeUpdates returns the updates of the day `morning` scores, up to now (in the caller's

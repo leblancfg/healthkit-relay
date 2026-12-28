@@ -1,10 +1,10 @@
 import Foundation
 import SwiftUI
 
-// The recovery score the app and the widget show: GET <server>/v1/recovery, computed by the server from
-// last night's heart rate variability, sleeping heart rate and sleep, each against the
-// person's own last 60 days, and updated through the day (docs/recovery.md). The widget asks at each reload while the
-// iPhone is unlocked (the token is readable only then), and keeps the last answer in its own
+// The recovery score the app and the widget show: GET <server>/v1/recovery, computed by the
+// server from last night's heart rate variability, sleeping heart rate and sleep, and updated
+// through the day (docs/recovery.md). The widget asks at each reload while the iPhone is
+// unlocked (the token is readable only then), and keeps the last answer in its own
 // container, not the shared Keychain group, so it still shows it offline or locked. A server
 // without the endpoint answers 404: the widget then shows the sync status alone, and the app
 // no recovery card. The app keeps its own copy of the answer the same way.
@@ -97,6 +97,18 @@ enum RecoveryZone: String, Codable, Sendable, CaseIterable {
         }
     }
 
+    /// The zone's colour for words: darker in light mode, where the system colours are too pale
+    /// to read as text.
+    var textColor: Color {
+        let light: UIColor = switch self {
+        case .green: UIColor(red: 0.10, green: 0.45, blue: 0.20, alpha: 1)
+        case .amber: UIColor(red: 0.70, green: 0.29, blue: 0, alpha: 1)
+        case .red: UIColor(red: 0.78, green: 0, blue: 0.08, alpha: 1)
+        }
+        let dark = UIColor(color)
+        return Color(UIColor { $0.userInterfaceStyle == .dark ? dark : light })
+    }
+
     /// Spoken and shown next to the score, so the zone does not rest on colour alone.
     var label: String {
         switch self {
@@ -117,7 +129,11 @@ struct RecoveryComponentRow: Equatable, Sendable {
     /// Above or below the baseline, in the unit's own direction (a lower heart rate is "down").
     var arrow: String
     var trend: Trend
-    var accessibility: String
+    /// The input and its value in words.
+    var spoken: String
+    /// How it compares, in the value's own direction: a raised heart rate is "higher".
+    var comparison: String
+    var accessibility: String { "\(spoken), \(comparison)" }
 
     static let order = ["hrv", "hr", "sleep"]
 
@@ -139,26 +155,29 @@ struct RecoveryComponentRow: Equatable, Sendable {
         // The value's direction against its baseline, whatever is good for recovery.
         let above = c.baseline.map { c.value > $0 } ?? (c.z > 0)
         let arrow = t == .usual ? "" : (above ? "arrow.up" : "arrow.down")
-        let word = switch t {
-        case .better: "better than usual"
-        case .usual: "usual"
-        case .worse: "below usual"
-        case .muchWorse: "well below usual"
+        let direction = above ? "higher" : "lower"
+        let comparison = switch t {
+        case .usual: "about usual"
+        case .muchWorse: "much \(direction) than usual"
+        case .better, .worse: "\(direction) than usual"
         }
         switch key {
         case "hrv":
             let v = "\(Int(c.value.rounded())) ms"
             return RecoveryComponentRow(key: key, title: "HRV", value: v, arrow: arrow, trend: t,
-                                        accessibility: "Heart rate variability \(Int(c.value.rounded())) milliseconds, \(word)")
+                                        spoken: "Heart rate variability \(Int(c.value.rounded())) milliseconds", comparison: comparison)
         case "hr":
             let title = c.source == "resting" ? "Resting HR" : "Sleeping HR"
             return RecoveryComponentRow(key: key, title: title, value: "\(Int(c.value.rounded())) bpm", arrow: arrow, trend: t,
-                                        accessibility: "\(c.source == "resting" ? "Resting" : "Sleeping") heart rate \(Int(c.value.rounded())) beats per minute, \(word)")
+                                        spoken: "\(c.source == "resting" ? "Resting" : "Sleeping") heart rate \(Int(c.value.rounded())) beats per minute",
+                                        comparison: comparison)
         default:
             let minutes = Int((c.value * 60).rounded())
             let v = "\(minutes / 60)h\(String(format: "%02d", minutes % 60))"
             return RecoveryComponentRow(key: key, title: "Sleep", value: v, arrow: arrow, trend: t,
-                                        accessibility: "Sleep \(minutes / 60) hours \(minutes % 60) minutes, \(word)")
+                                        spoken: "Sleep \(minutes / 60) hours \(minutes % 60) minutes",
+                                        // Sleep is compared with 7 hours, not with other nights.
+                                        comparison: t == .usual ? "about 7 hours" : above ? "over 7 hours" : "under 7 hours")
         }
     }
 }
@@ -204,7 +223,7 @@ struct Sparkline: Equatable {
     }
 }
 
-/// What the widget last heard about recovery from its server.
+/// What the app or the widget last heard about recovery from its server.
 struct RecoveryCache: Codable, Equatable, Sendable {
     enum State: String, Codable, Sendable {
         case ok
@@ -236,8 +255,8 @@ struct RecoveryCache: Codable, Equatable, Sendable {
         return summary
     }
 
-    // The widget's own UserDefaults: its container, protected until the first unlock after a
-    // restart, and readable by nothing else.
+    // The app's or the widget's own UserDefaults: its container, protected until the first
+    // unlock after a restart, and readable by nothing else.
     static let key = "recoveryCache"
 
     static func load(_ defaults: UserDefaults = .standard) -> RecoveryCache? {
@@ -253,7 +272,7 @@ struct RecoveryCache: Codable, Equatable, Sendable {
     }
 }
 
-/// GET <server>/v1/recovery with the widget's token, no redirects, a short timeout.
+/// GET <server>/v1/recovery with the device's token, no redirects, a short timeout.
 enum RecoveryFetch {
     enum Outcome: Equatable {
         case ok(RecoverySummary)

@@ -13,25 +13,17 @@ struct RecoveryCard: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
-            HStack {
-                Text("Recovery")
-                    .font(.headline)
-                    .accessibilityAddTraits(.isHeader)
-                Spacer()
-                Button { showInfo = true } label: {
-                    Image(systemName: "info.circle")
-                        .frame(width: 44, height: 44)
-                        .contentShape(Rectangle())
+            VStack(alignment: .leading, spacing: 2) {
+                header
+                if let day, let when = RecoveryText.when(day, timeZone: recovery.tz, now: now) {
+                    Text(when)
+                        .font(.footnote)
+                        .foregroundStyle(.secondary)
                 }
-                .accessibilityLabel("How the recovery score works")
-                .accessibilityIdentifier("recovery.info")
-                // A full-size target without a taller card.
-                .padding(-12)
             }
-            if let day, let score = day.currentScore {
-                scoreLine(day, score)
-                inputs(day)
-                if let note = RecoveryText.flagNote(day.flags) {
+            if let day {
+                if typeSize.isAccessibilitySize { stackedInputs(day) } else { inputs(day) }
+                if let note = RecoveryText.flagNote(day, zones: recovery.zones, timeZone: recovery.tz, now: now) {
                     Text(note)
                         .font(.footnote)
                         .foregroundStyle(.secondary)
@@ -48,44 +40,83 @@ struct RecoveryCard: View {
         .sheet(isPresented: $showInfo) { RecoveryInfoView(zones: recovery.zones) }
     }
 
-    private func scoreLine(_ day: RecoverySummary.Day, _ score: Int) -> some View {
-        HStack(alignment: .firstTextBaseline, spacing: 8) {
-            Text("\(score)")
-                .font(.system(.largeTitle, design: .rounded, weight: .bold))
-                .monospacedDigit()
-            if let zone = day.currentZone {
-                Text(zone.label)
+    /// The title, score and zone on one line; at the largest text sizes, the score below.
+    private var header: some View {
+        let layout = typeSize.isAccessibilitySize
+            ? AnyLayout(VStackLayout(alignment: .leading, spacing: 0))
+            : AnyLayout(HStackLayout(alignment: .firstTextBaseline, spacing: 10))
+        return HStack(alignment: typeSize.isAccessibilitySize ? .top : .center) {
+            layout {
+                Text("Recovery")
                     .font(.headline)
-                    .foregroundStyle(zone.color)
+                    .accessibilityAddTraits(.isHeader)
+                if let day, let score = day.currentScore {
+                    HStack(alignment: .firstTextBaseline, spacing: 6) {
+                        Text("\(score)")
+                            .font(.system(.largeTitle, design: .rounded, weight: .bold))
+                            .monospacedDigit()
+                        if let zone = day.currentZone {
+                            Text(zone.label)
+                                .font(.headline)
+                                .foregroundStyle(zone.textColor)
+                        }
+                    }
+                    .accessibilityElement(children: .combine)
+                }
             }
             Spacer(minLength: 8)
-            if let when = RecoveryText.when(day, timeZone: recovery.tz, now: now) {
-                Text(when)
-                    .font(.footnote)
-                    .foregroundStyle(.secondary)
-                    .multilineTextAlignment(.trailing)
+            Button { showInfo = true } label: {
+                Image(systemName: "info.circle")
+                    .frame(minWidth: 44, minHeight: 44, alignment: .trailing)
+                    .contentShape(Rectangle())
             }
+            .accessibilityLabel("How the recovery score works")
+            .accessibilityIdentifier("recovery.info")
+            // A full-size target without a taller card.
+            .padding(.vertical, -12)
         }
-        .accessibilityElement(children: .combine)
     }
 
+    /// A column of figures that adds up to the score. VoiceOver reads each row once, from its
+    /// first cell: a modifier on a GridRow would apply to every cell.
     private func inputs(_ day: RecoverySummary.Day) -> some View {
         Grid(alignment: .leading, horizontalSpacing: 10, verticalSpacing: 8) {
             ForEach(RecoveryInput.list(day, timeZone: recovery.tz)) { input in
                 GridRow {
                     Text(input.title)
-                    Text(input.value)
-                        .foregroundStyle(.secondary)
-                        .gridColumnAlignment(.trailing)
-                    if let points = input.points {
-                        // At the largest text sizes the words need the room.
-                        if !typeSize.isAccessibilitySize {
-                            PointsBar(points: points)
-                        }
-                        Text(RecoveryText.signed(points))
-                            .fontWeight(.medium)
+                        .foregroundStyle(input.isStart ? .secondary : .primary)
+                        .gridCellColumns(input.isStart ? 2 : 1)
+                        .accessibilityLabel(input.accessibility)
+                    if !input.isStart {
+                        Text(input.value)
+                            .foregroundStyle(.secondary)
                             .gridColumnAlignment(.trailing)
+                            .accessibilityHidden(true)
                     }
+                    if let points = input.points {
+                        PointsBar(points: input.isStart ? 0 : points)
+                        figure(input, points)
+                            .gridColumnAlignment(.trailing)
+                            .accessibilityHidden(true)
+                    }
+                }
+            }
+        }
+        .font(.subheadline)
+        .monospacedDigit()
+    }
+
+    /// The same for the largest text sizes: the value under the title, and no bars.
+    private func stackedInputs(_ day: RecoverySummary.Day) -> some View {
+        VStack(alignment: .leading, spacing: 12) {
+            ForEach(RecoveryInput.list(day, timeZone: recovery.tz)) { input in
+                VStack(alignment: .leading, spacing: 0) {
+                    HStack(alignment: .firstTextBaseline) {
+                        Text(input.title)
+                        Spacer(minLength: 8)
+                        if let points = input.points { figure(input, points) }
+                    }
+                    if !input.value.isEmpty { Text(input.value).foregroundStyle(.secondary) }
                 }
                 .accessibilityElement(children: .ignore)
                 .accessibilityLabel(input.accessibility)
@@ -94,6 +125,12 @@ struct RecoveryCard: View {
         .font(.subheadline)
         .monospacedDigit()
     }
+
+    private func figure(_ input: RecoveryInput, _ points: Int) -> some View {
+        Text(input.isStart ? "\(points)" : RecoveryText.signed(points))
+            .fontWeight(input.isStart ? .regular : .medium)
+            .foregroundStyle(input.isStart ? .secondary : .primary)
+    }
 }
 
 /// Points as a bar from a centre line: right adds to the score, left takes from it. Every bar
@@ -101,7 +138,8 @@ struct RecoveryCard: View {
 struct PointsBar: View {
     var points: Int
 
-    /// The most one input can add or take (HRV or heart rate at 3 standard deviations).
+    /// What HRV or heart rate adds at 3 standard deviations. With an input missing the others
+    /// count for more and can pass it; the bar then stops at the edge.
     static let limit = 32.0
 
     /// The bar's start and width in a view this wide.
@@ -115,7 +153,7 @@ struct PointsBar: View {
         GeometryReader { geo in
             let span = Self.span(points, width: geo.size.width)
             Rectangle()
-                .fill(points < 0 ? Color.orange : Color.green)
+                .fill(Color.primary.opacity(0.55))
                 .frame(width: span.width, height: 8)
                 .offset(x: span.x, y: (geo.size.height - 8) / 2)
             Rectangle()
@@ -123,7 +161,7 @@ struct PointsBar: View {
                 .frame(width: 1, height: geo.size.height)
                 .offset(x: geo.size.width / 2 - 0.5)
         }
-        .frame(minWidth: 60, maxWidth: .infinity)
+        .frame(minWidth: 40, maxWidth: .infinity)
         .frame(height: 16)
         .accessibilityHidden(true)
     }
@@ -137,17 +175,23 @@ struct RecoveryInput: Identifiable, Equatable {
     /// nil from a server that does not send points.
     var points: Int?
     var accessibility: String
+    /// The typical night's 50, which the others add to or take from.
+    var isStart: Bool { id == "start" }
 
     static func list(_ day: RecoverySummary.Day, timeZone: String) -> [RecoveryInput] {
-        var out = RecoveryComponentRow.order.compactMap { key -> RecoveryInput? in
+        let rows = RecoveryComponentRow.order.compactMap { key -> RecoveryInput? in
             guard let c = day.components?[key] else { return nil }
             let row = RecoveryComponentRow.make(key, c)
             return RecoveryInput(id: key, title: row.title, value: row.value, points: c.points,
-                                 accessibility: row.accessibility + spoken(c.points))
+                                 accessibility: c.points == nil ? row.accessibility : row.spoken + spoken(c.points))
         }
+        // Without points there is nothing to add up.
+        guard rows.contains(where: { $0.points != nil }) else { return rows }
+        var out = [RecoveryInput(id: "start", title: "Typical night", value: "", points: 50,
+                                 accessibility: "A typical night, 50 points")] + rows
         if let update = day.updates?.last {
             let time = RecoveryText.time(update.at, timeZone: timeZone) ?? ""
-            out.append(RecoveryInput(id: "day", title: "Daytime", value: time, points: update.points,
+            out.append(RecoveryInput(id: "day", title: "Daytime", value: "to \(time)", points: update.points,
                                      accessibility: "Daytime, up to \(time)" + spoken(update.points)))
         }
         return out
@@ -166,22 +210,27 @@ enum RecoveryText {
         points > 0 ? "+\(points)" : points < 0 ? "\u{2212}\(-points)" : "0"
     }
 
-    /// The hour of an update, in the zone the server computed in.
+    /// The hour of an update ("4 PM"), in the zone the server computed in.
     static func time(_ rfc3339: String, timeZone: String, locale: Locale = .current) -> String? {
         guard let date = try? Date(rfc3339, strategy: .iso8601) else { return nil }
-        var style = Date.FormatStyle(date: .omitted, time: .shortened, locale: locale)
-        style.timeZone = TimeZone(identifier: timeZone) ?? .current
+        return hour(date, TimeZone(identifier: timeZone) ?? .current, locale)
+    }
+
+    /// An hour of the day the way the reader's region writes it.
+    static func hour(_ h: Int, locale: Locale = .current) -> String {
+        hour(Date(timeIntervalSince1970: Double(h) * 3600), .gmt, locale)
+    }
+
+    private static func hour(_ date: Date, _ zone: TimeZone, _ locale: Locale) -> String {
+        var style = Date.FormatStyle(locale: locale).hour()
+        style.timeZone = zone
         return date.formatted(style)
     }
 
     /// What the score is of, when it is not simply this morning's.
     static func when(_ day: RecoverySummary.Day, timeZone: String, now: Date) -> String? {
-        var calendar = Calendar(identifier: .gregorian)
-        calendar.timeZone = TimeZone(identifier: timeZone) ?? .current
-        func key(_ d: Date) -> String {
-            let c = calendar.dateComponents([.year, .month, .day], from: d)
-            return String(format: "%04d-%02d-%02d", c.year ?? 0, c.month ?? 0, c.day ?? 0)
-        }
+        let calendar = Self.calendar(timeZone)
+        func key(_ d: Date) -> String { dayKey(d, calendar) }
         if day.date == key(now) {
             guard let morning = day.score, day.updates?.isEmpty == false else { return nil }
             return "\(morning) this morning"
@@ -197,11 +246,26 @@ enum RecoveryText {
         return day.date
     }
 
-    static func flagNote(_ flags: [String]?) -> String? {
-        let names = (flags ?? []).compactMap { ["temperature": "wrist temperature", "respiratory_rate": "breathing rate"][$0] }
+    /// Why a score in the Good range is rated Fair, or what else was unusual that night.
+    static func flagNote(_ day: RecoverySummary.Day, zones: RecoverySummary.Zones, timeZone: String, now: Date) -> String? {
+        let names = (day.flags ?? []).compactMap { ["temperature": "wrist temperature", "respiratory_rate": "breathing rate"][$0] }
         guard !names.isEmpty else { return nil }
-        let text = names.joined(separator: " and ")
-        return text.prefix(1).uppercased() + text.dropFirst() + (names.count == 1 ? " was" : " were") + " higher than usual last night."
+        let what = names.joined(separator: " and ") + (names.count == 1 ? " was" : " were") + " higher than usual"
+        if day.currentZone == .amber, let score = day.currentScore, score >= zones.green { return "Rated Fair because \(what)." }
+        let night = day.date == dayKey(now, calendar(timeZone)) ? "last night" : "that night"
+        return what.prefix(1).uppercased() + what.dropFirst() + " \(night)."
+    }
+
+    private static func calendar(_ timeZone: String) -> Calendar {
+        var calendar = Calendar(identifier: .gregorian)
+        calendar.timeZone = TimeZone(identifier: timeZone) ?? .current
+        return calendar
+    }
+
+    /// YYYY-MM-DD, as the server names days.
+    private static func dayKey(_ d: Date, _ calendar: Calendar) -> String {
+        let c = calendar.dateComponents([.year, .month, .day], from: d)
+        return String(format: "%04d-%02d-%02d", c.year ?? 0, c.month ?? 0, c.day ?? 0)
     }
 
     static func noScore(_ r: RecoverySummary) -> String {
@@ -239,13 +303,16 @@ struct RecoveryInfoText: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 20) {
-            Text("The score compares last night with your own last 60 days. A typical night is 50. Each input adds points or takes some away, and the bars show how many.")
+            Text("A typical night for you is 50. Each input adds points or takes some away, depending on how last night compares with your last 60 days.")
+                .fixedSize(horizontal: false, vertical: true)
             VStack(alignment: .leading, spacing: 12) {
                 input("Heart rate variability (HRV)", "40%", "All readings from the 24 hours before you woke. Higher than usual adds points.")
                 input("Sleeping heart rate", "40%", "The low end of your heart rate while asleep, or your resting heart rate if there is none. Lower than usual adds points.")
-                input("Sleep", "20%", "Hours asleep, compared with 7 hours.")
+                input("Sleep", "20%", "Compared with 7 hours, not with your other nights.")
+                Text("If one is missing, the others count for more.")
+                    .foregroundStyle(.secondary)
             }
-            section("During the day", "At 12:00, 16:00 and 20:00, your heart rate and HRV since waking are compared with the same time on other days. This moves the morning score by 15 points at most, because daytime readings say less about recovery than the night does. Without enough readings, the score stays as it was.")
+            section("During the day", "At \(RecoveryText.hour(12)), \(RecoveryText.hour(16)) and \(RecoveryText.hour(20)), your heart rate over the last 4 hours and your HRV since waking are compared with the same time on your last 60 days. This moves the morning score by 15 points at most, because daytime readings say less about recovery than the night does. Without enough readings, the score stays as it was.")
             section("Good, Fair and Low", "Good is \(zones.green) or more, Fair is \(zones.amber) to \(zones.green - 1), and Low is under \(zones.amber). If your wrist temperature or breathing rate was clearly higher than usual overnight, the score is rated Fair at best.")
             Text("The score is not medical advice, and single days vary a lot.")
                 .foregroundStyle(.secondary)
@@ -262,7 +329,7 @@ struct RecoveryInfoText: View {
                 Spacer(minLength: 8)
                 Text(weight).foregroundStyle(.secondary).monospacedDigit()
             }
-            Text(text)
+            Text(text).fixedSize(horizontal: false, vertical: true)
         }
         .accessibilityElement(children: .combine)
     }
@@ -270,7 +337,7 @@ struct RecoveryInfoText: View {
     private func section(_ title: String, _ text: String) -> some View {
         VStack(alignment: .leading, spacing: 2) {
             Text(title).font(.headline).accessibilityAddTraits(.isHeader)
-            Text(text)
+            Text(text).fixedSize(horizontal: false, vertical: true)
         }
     }
 }

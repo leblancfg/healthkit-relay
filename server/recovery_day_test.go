@@ -143,6 +143,12 @@ func TestRecoveryUpdatesEndpoint(t *testing.T) {
 			samples = append(samples, fixtureSample(hrType, "quantity", ts, ts, v, "count/min", watchSrc))
 		}
 	}
+	// An hour's workout that morning, a sample every 5 seconds: far more samples than the rest
+	// of the morning has, and still only an hour of it.
+	for sec := 0; sec < 3600; sec += 5 {
+		ts := time.Date(2026, 2, 4, 10, 0, sec, 0, loc).UTC().Format(time.RFC3339)
+		samples = append(samples, fixtureSample(hrType, "quantity", ts, ts, 160, "count/min", watchSrc))
+	}
 	for i := 0; i < len(samples); i += 400 {
 		mustPost(t, ts.URL, upload, `{"version":2,"samples":[`+strings.Join(samples[i:min(i+400, len(samples))], ",")+`],"records":[],"deletions":[]}`)
 	}
@@ -164,7 +170,7 @@ func TestRecoveryUpdatesEndpoint(t *testing.T) {
 	}
 	noon, four := d.Updates[0], d.Updates[1]
 	if noon.At != "2026-02-04T12:00:00-05:00" || noon.Components["hr"].Value > 70 {
-		t.Errorf("noon: %+v %+v", noon, noon.Components["hr"])
+		t.Errorf("noon, after a workout: %+v %+v", noon, noon.Components["hr"])
 	}
 	if four.Components["hr"].Value != 85 || four.Points != -15 || four.Score != *d.Score-15 || four.Zone == "green" {
 		t.Errorf("16:00: %+v %+v", four, four.Components["hr"])

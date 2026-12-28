@@ -111,7 +111,8 @@ final class RecoveryTests: XCTestCase {
         let bad = RecoveryComponentRow.rows(s.days[4])
         XCTAssertEqual(bad.map(\.trend), [.muchWorse, .muchWorse, .muchWorse])
         XCTAssertEqual(bad.map(\.arrow), ["arrow.down", "arrow.up", "arrow.down"])
-        XCTAssertTrue(bad[1].accessibility.contains("well below usual"))
+        XCTAssertTrue(bad[1].accessibility.hasSuffix("60 beats per minute, much higher than usual"), "a raised heart rate is higher, not below")
+        XCTAssertTrue(bad[2].accessibility.hasSuffix("under 7 hours"))
         XCTAssertTrue(RecoveryComponentRow.rows(s.days[2]).isEmpty)
     }
 
@@ -241,6 +242,143 @@ final class RecoveryTests: XCTestCase {
         XCTAssertNil(c?.shown(server: server, now: now))
         XCTAssertFalse(c!.isDue(now: now.addingTimeInterval(5 * 3600)))
         XCTAssertTrue(c!.isDue(now: now.addingTimeInterval(6 * 3600)))
+    }
+
+    // MARK: The score through the day, and the app's card
+
+    private func component(_ value: Double, _ unit: String, _ z: Double, _ points: Int?, source: String? = nil) -> RecoverySummary.Component {
+        RecoverySummary.Component(value: value, unit: unit, baseline: nil, z: z, points: points, source: source)
+    }
+
+    /// Feb 5, 2026: 63 in the morning, and with `points` an update at 16:00.
+    private func scored(_ points: Int? = nil, zone: RecoveryZone = .green, flags: [String]? = nil) throws -> RecoverySummary {
+        var s = try summary()
+        s.days[4] = RecoverySummary.Day(
+            date: "2026-02-05", score: 63, zone: .green, flags: flags,
+            components: ["hrv": component(58, "ms", 0.8, 9), "hr": component(48, "bpm", 0.6, 6, source: "sleep"),
+                         "sleep": component(6.62, "h", -0.38, -2)],
+            updates: points.map { [.init(at: "2026-02-05T12:00:00-05:00", score: 61, zone: .green, points: -2),
+                                   .init(at: "2026-02-05T16:00:00-05:00", score: 63 + $0, zone: zone, points: $0)] })
+        return s
+    }
+
+    /// 17:00 in Toronto on Feb 5, 2026.
+    private let evening = Date(timeIntervalSince1970: 1_770_328_800)
+
+    func testUpdatesDecodeAndLead() throws {
+        let body = """
+        {"date":"2026-02-05","score":63,"zone":"green","components":{"hrv":{"value":58,"unit":"ms","z":0.8,"points":9}},
+         "updates":[{"at":"2026-02-05T12:00:00-05:00","score":48,"zone":"green","points":-15,"components":{}}]}
+        """
+        let day = try JSONDecoder().decode(RecoverySummary.Day.self, from: Data(body.utf8))
+        XCTAssertEqual(day.score, 63)
+        XCTAssertEqual(day.currentScore, 48)
+        XCTAssertEqual(day.components?["hrv"]?.points, 9)
+        XCTAssertEqual(try summary().days[0].currentScore, 55, "no updates: the morning's")
+        // An update with a zone this version does not know: the morning's score stands.
+        let odd = try JSONDecoder().decode(RecoverySummary.Day.self, from: Data(body.replacingOccurrences(of: "\"zone\":\"green\",\"points\"", with: "\"zone\":\"blue\",\"points\"").utf8))
+        XCTAssertEqual(odd.currentScore, 63)
+        XCTAssertEqual(odd.currentZone, .green)
+    }
+
+    func testInputRows() throws {
+        let day = try XCTUnwrap(try scored(-4).latest)
+        let rows = RecoveryInput.list(day, timeZone: "America/Toronto")
+        XCTAssertEqual(rows.map(\.title), ["Typical night", "HRV", "Sleeping HR", "Sleep", "Daytime"])
+        XCTAssertEqual(rows.map(\.points), [50, 9, 6, -2, -4])
+        XCTAssertEqual(rows.compactMap(\.points).reduce(0, +), day.currentScore, "the column adds up to the score")
+        XCTAssertEqual(rows[1].accessibility, "Heart rate variability 58 milliseconds, adds 9 points")
+        XCTAssertTrue(rows[3].accessibility.hasSuffix("takes away 2 points"))
+        // A server that sends no points: values only.
+        XCTAssertEqual(RecoveryInput.list(try summary().days[0], timeZone: "America/Toronto").map(\.points), [nil, nil, nil])
+    }
+
+    func testPointsBar() {
+        XCTAssertEqual(PointsBar.span(16, width: 100).x, 50)
+        XCTAssertEqual(PointsBar.span(16, width: 100).width, 25)
+        XCTAssertEqual(PointsBar.span(-16, width: 100).x, 25)
+        XCTAssertEqual(PointsBar.span(-90, width: 100).x, 0, "never past the edge")
+        XCTAssertEqual(PointsBar.span(0, width: 100).width, 0)
+    }
+
+    func testCardWords() throws {
+        let tz = "America/Toronto"
+        XCTAssertEqual(RecoveryText.signed(6), "+6")
+        XCTAssertEqual(RecoveryText.signed(-4), "\u{2212}4")
+        XCTAssertEqual(RecoveryText.signed(0), "0")
+        XCTAssertEqual(RecoveryText.time("2026-02-05T16:00:00-05:00", timeZone: tz, locale: Locale(identifier: "fr_CA"))?.contains("16"), true)
+        XCTAssertNil(RecoveryText.time("soon", timeZone: tz))
+
+        let updated = try XCTUnwrap(try scored(-4).latest), plain = try XCTUnwrap(try scored().latest)
+        XCTAssertEqual(RecoveryText.when(updated, timeZone: tz, now: evening), "63 this morning")
+        XCTAssertNil(RecoveryText.when(plain, timeZone: tz, now: evening), "this morning's score needs no date")
+        XCTAssertEqual(RecoveryText.when(updated, timeZone: tz, now: evening.addingTimeInterval(24 * 3600)), "Yesterday")
+
+        XCTAssertEqual(RecoveryText.hour(16, locale: Locale(identifier: "en_US")).filter { !$0.isWhitespace }, "4PM")
+        func note(_ s: RecoverySummary, _ now: Date) throws -> String? {
+            RecoveryText.flagNote(try XCTUnwrap(s.latest), zones: s.zones, timeZone: tz, now: now)
+        }
+        XCTAssertNil(try note(scored(), evening))
+        XCTAssertEqual(try note(scored(3, zone: .amber, flags: ["temperature"]), evening), "Rated Fair because wrist temperature was higher than usual.")
+        var low = try scored(flags: ["temperature", "respiratory_rate"])
+        low.days[4].score = 30
+        low.days[4].zone = .amber
+        XCTAssertEqual(try note(low, evening), "Wrist temperature and breathing rate were higher than usual last night.")
+        XCTAssertEqual(try note(low, evening.addingTimeInterval(24 * 3600)), "Wrist temperature and breathing rate were higher than usual that night.")
+        var none = try summary()
+        none.days = [.init(date: "2026-02-05", score: nil, zone: nil, missing: ["baseline"])]
+        XCTAssertTrue(RecoveryText.noScore(none).contains("two weeks"))
+        none.days[0].missing = ["sleep"]
+        XCTAssertFalse(RecoveryText.noScore(none).contains("two weeks"))
+    }
+
+    /// The card in its states and the explanation, in light and dark and at a large text size.
+    /// Written to HKR_WIDGET_PREVIEWS with the widget's.
+    @MainActor
+    func testRecoveryCardRenders() throws {
+        var empty = try summary()
+        empty.days = empty.days.map { .init(date: $0.date, score: nil, zone: nil, missing: ["baseline"]) }
+        var old = try summary() // a server that sends no points
+        old.days[4] = old.days[0]
+        old.days[4].date = "2026-02-05"
+        var low = try scored()
+        low.days[4].score = 9
+        low.days[4].zone = .red
+        low.days[4].components = ["hrv": component(38, "ms", -1.7, -18), "hr": component(57, "bpm", -1.2, -13, source: "sleep"),
+                                  "sleep": component(5.1, "h", -1.9, -10)]
+        let cards: [(String, RecoverySummary)] = [
+            ("morning", try scored()), ("updated", try scored(-4)), ("flagged", try scored(3, zone: .amber, flags: ["temperature"])),
+            ("low", low), ("no-score", empty), ("no-points", old),
+        ]
+        let dir = ProcessInfo.processInfo.environment["HKR_WIDGET_PREVIEWS"].map { URL(fileURLWithPath: $0) }
+        if let dir { try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true) }
+        func render(_ view: some View, _ label: String, _ scheme: ColorScheme, _ size: DynamicTypeSize = .large, grouped: Bool = true) throws {
+            let renderer = ImageRenderer(content: view
+                .frame(width: 353)
+                .padding(20)
+                .background(Color(grouped ? .systemGroupedBackground : .systemBackground))
+                .environment(\.colorScheme, scheme)
+                .environment(\.dynamicTypeSize, size))
+            renderer.scale = 3
+            let image = try XCTUnwrap(renderer.uiImage, label)
+            XCTAssertEqual(image.size.width, 393, accuracy: 1, label)
+            let attachment = XCTAttachment(image: image)
+            attachment.name = label
+            attachment.lifetime = .keepAlways
+            add(attachment)
+            if let dir, let png = image.pngData() { try png.write(to: dir.appendingPathComponent("\(label).png")) }
+        }
+        for scheme in [ColorScheme.light, .dark] {
+            let suffix = scheme == .dark ? "dark" : "light"
+            for (name, recovery) in cards {
+                try render(RecoveryCard(recovery: recovery, now: evening), "card-\(name)-\(suffix)", scheme)
+            }
+            try render(RecoveryCard(recovery: try scored(3, zone: .amber, flags: ["temperature"]), now: evening), "card-accessibility3-\(suffix)", scheme, .accessibility3)
+            try render(RecoveryInfoText(zones: .init(green: 40, amber: 20)), "card-info-\(suffix)", scheme, grouped: false)
+        }
+        for (size, name) in [(DynamicTypeSize.xxxLarge, "xxxlarge"), (.accessibility1, "accessibility1")] {
+            try render(RecoveryCard(recovery: try scored(-4), now: evening), "card-\(name)-light", .light, size)
+        }
     }
 
     // MARK: Rendering

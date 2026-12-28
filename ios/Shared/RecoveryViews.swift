@@ -34,15 +34,15 @@ struct RecoveryView: View {
 
     // MARK: Pieces
 
-    private var scoreText: String { day?.score.map(String.init) ?? "–" }
+    private var scoreText: String { day?.currentScore.map(String.init) ?? "–" }
 
     /// "Recovery 61, good. Last 5 days: 40, 55, no score, 34, 61."
     private var accessibilitySummary: String {
         var s = "Recovery \(scoreText)"
-        if let zone = day?.zone { s += ", \(zone.label.lowercased())" }
+        if let zone = day?.currentZone { s += ", \(zone.label.lowercased())" }
         if !isToday, let date = day?.date { s += ", from \(date)" }
         if day?.flags?.isEmpty == false { s += ", \(flagText)" }
-        let history = recovery.days.map { $0.score.map(String.init) ?? "no score" }.joined(separator: ", ")
+        let history = recovery.days.map { $0.currentScore.map(String.init) ?? "no score" }.joined(separator: ", ")
         return s + ". Last \(recovery.days.count) days: \(history)."
     }
 
@@ -54,7 +54,7 @@ struct RecoveryView: View {
     /// The zone in words, and why when a flag capped it.
     private var zoneLine: some View {
         HStack(spacing: 3) {
-            if let zone = day?.zone {
+            if let zone = day?.currentZone {
                 Text(zone.label)
                     .foregroundStyle(zoneColor(zone))
             }
@@ -108,7 +108,7 @@ struct RecoveryView: View {
                         .foregroundStyle(.secondary)
                     Text(scoreText)
                         .font(.system(size: 38, weight: .bold, design: .rounded))
-                        .foregroundStyle(zoneColor(day?.zone))
+                        .foregroundStyle(zoneColor(day?.currentZone))
                         .widgetAccentable()
                         .minimumScaleFactor(0.7)
                     zoneLine
@@ -139,7 +139,7 @@ struct RecoveryView: View {
             HStack(alignment: .firstTextBaseline, spacing: 6) {
                 Text(scoreText)
                     .font(.system(size: 40, weight: .bold, design: .rounded))
-                    .foregroundStyle(zoneColor(day?.zone))
+                    .foregroundStyle(zoneColor(day?.currentZone))
                     .widgetAccentable()
                 zoneLine
             }
@@ -161,7 +161,7 @@ struct RecoveryView: View {
                 Text(scoreText)
                     .font(.system(size: 26, weight: .bold, design: .rounded))
                     .widgetAccentable()
-                if let zone = day?.zone {
+                if let zone = day?.currentZone {
                     Text(zone.label)
                         .font(.caption2)
                         .lineLimit(1)
@@ -176,7 +176,7 @@ struct RecoveryView: View {
     }
 
     private var inline: some View {
-        Text("Recovery \(scoreText)" + (day?.zone.map { " · \($0.label)" } ?? ""))
+        Text("Recovery \(scoreText)" + (day?.currentZone.map { " · \($0.label)" } ?? ""))
             .accessibilityLabel(accessibilitySummary)
     }
 }

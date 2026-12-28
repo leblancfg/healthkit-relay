@@ -1,12 +1,13 @@
 import Foundation
 import SwiftUI
 
-// The recovery score the widget shows: GET <server>/v1/recovery, computed by the server from
-// last night's heart rate variability, sleeping heart rate and sleep, each against the
-// person's own last 60 days (docs/recovery.md). The widget asks at each reload while the
-// iPhone is unlocked (the token is readable only then), and keeps the last answer in its own
+// The recovery score the app and the widget show: GET <server>/v1/recovery, computed by the
+// server from last night's heart rate variability, sleeping heart rate and sleep, and updated
+// through the day (docs/recovery.md). The widget asks at each reload while the iPhone is
+// unlocked (the token is readable only then), and keeps the last answer in its own
 // container, not the shared Keychain group, so it still shows it offline or locked. A server
-// without the endpoint answers 404: the widget then shows the sync status alone.
+// without the endpoint answers 404: the widget then shows the sync status alone, and the app
+// no recovery card. The app keeps its own copy of the answer the same way.
 
 /// The body of GET /v1/recovery.
 struct RecoverySummary: Codable, Equatable, Sendable {
@@ -29,15 +30,22 @@ struct RecoverySummary: Codable, Equatable, Sendable {
         var flags: [String]?
         var components: [String: Component]?
         var missing: [String]?
+        /// Today only, oldest first: the score as updated through the day. `score` stays the morning's.
+        var updates: [Update]?
+
+        /// The score and zone now: the last update's, or the morning's.
+        var currentScore: Int? { updates?.last?.score ?? score }
+        var currentZone: RecoveryZone? { updates?.last.map(\.zone) ?? zone }
 
         init(date: String, score: Int?, zone: RecoveryZone?, flags: [String]? = nil,
-             components: [String: Component]? = nil, missing: [String]? = nil) {
+             components: [String: Component]? = nil, missing: [String]? = nil, updates: [Update]? = nil) {
             self.date = date
             self.score = score
             self.zone = zone
             self.flags = flags
             self.components = components
             self.missing = missing
+            self.updates = updates
         }
 
         init(from decoder: Decoder) throws {
@@ -49,7 +57,17 @@ struct RecoverySummary: Codable, Equatable, Sendable {
             flags = try c.decodeIfPresent([String].self, forKey: .flags)
             components = try c.decodeIfPresent([String: Component].self, forKey: .components)
             missing = try c.decodeIfPresent([String].self, forKey: .missing)
+            // An update this version cannot read leaves the morning's score.
+            updates = try? c.decodeIfPresent([Update].self, forKey: .updates)
         }
+    }
+
+    struct Update: Codable, Equatable, Sendable {
+        var at: String
+        var score: Int
+        var zone: RecoveryZone
+        /// Added to the morning's score, or taken from it.
+        var points: Int
     }
 
     struct Component: Codable, Equatable, Sendable {
@@ -58,6 +76,8 @@ struct RecoverySummary: Codable, Equatable, Sendable {
         var baseline: Double?
         /// Standard deviations from the baseline; + is better for recovery.
         var z: Double
+        /// What it adds to the score, or takes from it; servers before day updates do not say.
+        var points: Int?
         var source: String?
     }
 
@@ -75,6 +95,18 @@ enum RecoveryZone: String, Codable, Sendable, CaseIterable {
         case .amber: .orange
         case .red: .red
         }
+    }
+
+    /// The zone's colour for words: darker in light mode, where the system colours are too pale
+    /// to read as text.
+    var textColor: Color {
+        let light: UIColor = switch self {
+        case .green: UIColor(red: 0.10, green: 0.45, blue: 0.20, alpha: 1)
+        case .amber: UIColor(red: 0.70, green: 0.29, blue: 0, alpha: 1)
+        case .red: UIColor(red: 0.78, green: 0, blue: 0.08, alpha: 1)
+        }
+        let dark = UIColor(color)
+        return Color(UIColor { $0.userInterfaceStyle == .dark ? dark : light })
     }
 
     /// Spoken and shown next to the score, so the zone does not rest on colour alone.
@@ -97,7 +129,11 @@ struct RecoveryComponentRow: Equatable, Sendable {
     /// Above or below the baseline, in the unit's own direction (a lower heart rate is "down").
     var arrow: String
     var trend: Trend
-    var accessibility: String
+    /// The input and its value in words.
+    var spoken: String
+    /// How it compares, in the value's own direction: a raised heart rate is "higher".
+    var comparison: String
+    var accessibility: String { "\(spoken), \(comparison)" }
 
     static let order = ["hrv", "hr", "sleep"]
 
@@ -119,26 +155,29 @@ struct RecoveryComponentRow: Equatable, Sendable {
         // The value's direction against its baseline, whatever is good for recovery.
         let above = c.baseline.map { c.value > $0 } ?? (c.z > 0)
         let arrow = t == .usual ? "" : (above ? "arrow.up" : "arrow.down")
-        let word = switch t {
-        case .better: "better than usual"
-        case .usual: "usual"
-        case .worse: "below usual"
-        case .muchWorse: "well below usual"
+        let direction = above ? "higher" : "lower"
+        let comparison = switch t {
+        case .usual: "about usual"
+        case .muchWorse: "much \(direction) than usual"
+        case .better, .worse: "\(direction) than usual"
         }
         switch key {
         case "hrv":
             let v = "\(Int(c.value.rounded())) ms"
             return RecoveryComponentRow(key: key, title: "HRV", value: v, arrow: arrow, trend: t,
-                                        accessibility: "Heart rate variability \(Int(c.value.rounded())) milliseconds, \(word)")
+                                        spoken: "Heart rate variability \(Int(c.value.rounded())) milliseconds", comparison: comparison)
         case "hr":
             let title = c.source == "resting" ? "Resting HR" : "Sleeping HR"
             return RecoveryComponentRow(key: key, title: title, value: "\(Int(c.value.rounded())) bpm", arrow: arrow, trend: t,
-                                        accessibility: "\(c.source == "resting" ? "Resting" : "Sleeping") heart rate \(Int(c.value.rounded())) beats per minute, \(word)")
+                                        spoken: "\(c.source == "resting" ? "Resting" : "Sleeping") heart rate \(Int(c.value.rounded())) beats per minute",
+                                        comparison: comparison)
         default:
             let minutes = Int((c.value * 60).rounded())
             let v = "\(minutes / 60)h\(String(format: "%02d", minutes % 60))"
             return RecoveryComponentRow(key: key, title: "Sleep", value: v, arrow: arrow, trend: t,
-                                        accessibility: "Sleep \(minutes / 60) hours \(minutes % 60) minutes, \(word)")
+                                        spoken: "Sleep \(minutes / 60) hours \(minutes % 60) minutes",
+                                        // Sleep is compared with 7 hours, not with other nights.
+                                        comparison: t == .usual ? "about 7 hours" : above ? "over 7 hours" : "under 7 hours")
         }
     }
 }
@@ -166,10 +205,10 @@ struct Sparkline: Equatable {
         let n = days.count
         let w = max(0, size.width - 2 * inset), h = max(0, size.height - 2 * inset)
         let points: [Point?] = days.enumerated().map { i, d in
-            guard let s = d.score else { return nil }
+            guard let s = d.currentScore else { return nil }
             let x = inset + (n > 1 ? w * Double(i) / Double(n - 1) : w / 2)
             let y = inset + h * (1 - Double(min(100, max(0, s))) / 100)
-            return Point(x: x, y: y, zone: d.zone)
+            return Point(x: x, y: y, zone: d.currentZone)
         }
         var segments: [(Int, Int)] = []
         for i in 0..<max(0, n - 1) where points[i] != nil && points[i + 1] != nil {
@@ -184,7 +223,7 @@ struct Sparkline: Equatable {
     }
 }
 
-/// What the widget last heard about recovery from its server.
+/// What the app or the widget last heard about recovery from its server.
 struct RecoveryCache: Codable, Equatable, Sendable {
     enum State: String, Codable, Sendable {
         case ok
@@ -216,8 +255,8 @@ struct RecoveryCache: Codable, Equatable, Sendable {
         return summary
     }
 
-    // The widget's own UserDefaults: its container, protected until the first unlock after a
-    // restart, and readable by nothing else.
+    // The app's or the widget's own UserDefaults: its container, protected until the first
+    // unlock after a restart, and readable by nothing else.
     static let key = "recoveryCache"
 
     static func load(_ defaults: UserDefaults = .standard) -> RecoveryCache? {
@@ -233,7 +272,7 @@ struct RecoveryCache: Codable, Equatable, Sendable {
     }
 }
 
-/// GET <server>/v1/recovery with the widget's token, no redirects, a short timeout.
+/// GET <server>/v1/recovery with the device's token, no redirects, a short timeout.
 enum RecoveryFetch {
     enum Outcome: Equatable {
         case ok(RecoverySummary)

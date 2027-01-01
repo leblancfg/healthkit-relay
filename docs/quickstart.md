@@ -16,9 +16,10 @@ You need:
   server. To install Docker, follow [Docker Engine](https://docs.docker.com/engine/install/)
   on Linux or [Docker Desktop](https://docs.docker.com/desktop/) on a Mac. Check it with
   `docker compose version`: it prints `Docker Compose version v2...`.
-- **An iPhone** on the same Wi-Fi network as the server, with the **Health Relay** app from
-  the App Store (in review in October 2026; until it is listed, build it yourself). (To build the app yourself instead: a Mac with Xcode 16 or newer and a paid
-  [Apple Developer Program](https://developer.apple.com/programs/) membership, see step 3.)
+- **An iPhone** on the same Wi-Fi network as the server.
+- **A Mac** with Xcode 16 or newer and a paid
+  [Apple Developer Program](https://developer.apple.com/programs/) membership, to build the
+  iPhone app. It is not on the App Store yet (see step 3).
 
 ## 1. Find the server address
 
@@ -112,51 +113,51 @@ More settings, updates and the optional dashboards are in
 
 ## 3. Install the iPhone app
 
-Install **Health Relay** from the App Store on the iPhone (search for "Health Relay"). While
-the app is in review (October 2026), use "Build the app yourself instead" below. It
-opens on three steps, starting with **Open your server's setup page**: go on with step 4.
+!!! warning "Not on the App Store yet"
 
-??? note "Build the app yourself instead"
+    Apps with the same or a similar name on the App Store, such as *HealthRelay for AI
+    Agents*, come from other developers and do not work with this server. When this app is
+    listed, this page will link to it.
 
-    You build the app with Xcode on your Mac and install it on your iPhone from there. Apple
-    requires a paid Apple Developer Program membership to sign apps that read Health data.
+You build the app with Xcode on your Mac and install it on your iPhone from there. Apple
+requires a paid Apple Developer Program membership to sign apps that read Health data.
 
-    1. Install [XcodeGen](https://github.com/yonaskolb/XcodeGen), which writes the Xcode
-       project, e.g. with [Homebrew](https://brew.sh):
+1. Install [XcodeGen](https://github.com/yonaskolb/XcodeGen), which writes the Xcode
+   project, e.g. with [Homebrew](https://brew.sh):
 
-        ```sh
-        brew install xcodegen
-        ```
+    ```sh
+    brew install xcodegen
+    ```
 
-    2. Download the code and make your settings file:
+2. Download the code and make your settings file:
 
-        ```sh
-        git clone https://github.com/leblancfg/healthkit-relay && cd healthkit-relay
-        cp ios/Config/Local.xcconfig.example ios/Config/Local.xcconfig
-        ```
+    ```sh
+    git clone https://github.com/leblancfg/healthkit-relay && cd healthkit-relay
+    cp ios/Config/Local.xcconfig.example ios/Config/Local.xcconfig
+    ```
 
-    3. Open `ios/Config/Local.xcconfig` in a text editor. Set your Team ID (on
-       [developer.apple.com](https://developer.apple.com/account), under **Membership**) and a
-       bundle identifier of your own:
+3. Open `ios/Config/Local.xcconfig` in a text editor. Set your Team ID (on
+   [developer.apple.com](https://developer.apple.com/account), under **Membership**) and a
+   bundle identifier of your own:
 
-        ```text
-        HKR_BUNDLE_ID = com.yourname.healthkitrelay
-        HKR_TEAM_ID = ABCDE12345
-        ```
+    ```text
+    HKR_BUNDLE_ID = com.yourname.healthkitrelay
+    HKR_TEAM_ID = ABCDE12345
+    ```
 
-    4. Make the Xcode project and open it:
+4. Make the Xcode project and open it:
 
-        ```sh
-        make ios-project && open ios/HealthKitRelay.xcodeproj
-        ```
+    ```sh
+    make ios-project && open ios/HealthKitRelay.xcodeproj
+    ```
 
-    5. Connect your iPhone to the Mac with a cable. In Xcode, choose your iPhone at the top of
-       the window, then click **Run** (the triangle). The first time, turn on Developer Mode on
-       the iPhone (Settings › Privacy & Security › Developer Mode) and trust the Mac.
+5. Connect your iPhone to the Mac with a cable. In Xcode, choose your iPhone at the top of
+   the window, then click **Run** (the triangle). The first time, turn on Developer Mode on
+   the iPhone (Settings › Privacy & Security › Developer Mode) and trust the Mac.
 
-    Health Relay opens on the iPhone and shows three steps, starting with
-    **Open your server's setup page**. More details:
-    [ios/README.md](https://github.com/leblancfg/healthkit-relay/blob/main/ios/README.md).
+Health Relay opens on the iPhone and shows three steps, starting with
+**Open your server's setup page**. More details:
+[ios/README.md](https://github.com/leblancfg/healthkit-relay/blob/main/ios/README.md).
 
 ## 4. Pair the iPhone
 

@@ -146,9 +146,10 @@ without Docker, and NixOS, macOS, NAS and Raspberry Pi. The
    password of your server, and the log shows it only on the first start: save it in a
    password manager now.
 
-3. **Install the iPhone app.** Get **Health Relay** from the App Store (in review in October 2026;
-   until it is listed, build it yourself). To build it yourself (a Mac with Xcode and a paid Apple Developer account), follow
-   [ios/README.md](ios/README.md).
+3. **Install the iPhone app.** It is not on the App Store yet: build it yourself, with a Mac,
+   Xcode and a paid Apple Developer account, following [ios/README.md](ios/README.md). Apps
+   with similar names on the App Store, such as *HealthRelay for AI Agents*, are unrelated
+   and do not work with this server.
 
 4. **Pair the iPhone.** On a computer on the same network, open the **setup page**,
    `http://192.168.1.10:8080/setup`, and sign in with the admin token. The page shows a
@@ -220,8 +221,16 @@ sparkline ([how it works](https://health-relay.leblancfg.com/recovery/)).
 <details>
 <summary><b>Do I need an Apple Developer account?</b></summary>
 
-Not once Health Relay is listed on the App Store (in review in October 2026). Building the app from source yourself takes one,
-since Apple signs HealthKit apps only for paid Apple Developer Program members.
+Yes, for now. The app is not on the App Store yet, so you build it from source, and Apple
+signs HealthKit apps only for paid Apple Developer Program members.
+</details>
+
+<details>
+<summary><b>Is this the "HealthRelay" on the App Store?</b></summary>
+
+No. This app is not on the App Store yet. Apps there with the same or a similar name, such as
+*HealthRelay for AI Agents*, come from other developers and do not work with this server. When
+this app is listed, this page will link to it.
 </details>
 
 <details>
